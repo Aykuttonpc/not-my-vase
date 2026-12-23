@@ -1,0 +1,32 @@
+appId: com.notmyvase.app
+---
+- launchApp
+# The first start goes straight to the shelf; a slow Mac needs a while for the picture.
+- extendedWaitUntil: { visible: "(?s).*DRAG DOWN.*", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 8000 }
+- takeScreenshot: 1-home
+- swipe: { start: "50%, 45%", end: "50%, 85%", duration: 700 }
+- takeScreenshot: 2-aim
+- waitForAnimationToEnd: { timeout: 1500 }
+- swipe: { start: "50%, 70%", end: "62%, 70%", duration: 300 }
+- takeScreenshot: 3-drop
+- extendedWaitUntil: { visible: "(?s).*DRAG DOWN.*", timeout: 180000 }
+- swipe: { start: "50%, 45%", end: "50%, 85%", duration: 700 }
+- extendedWaitUntil: { visible: "(?s).*DAMAGE BILL.*", timeout: 180000 }
+- takeScreenshot: 4-count
+- extendedWaitUntil: { visible: "(?s).*DRAG DOWN.*", timeout: 180000 }
+- swipe: { start: "50%, 45%", end: "50%, 85%", duration: 700 }
+- extendedWaitUntil: { visible: "AGAIN", timeout: 180000 }
+- takeScreenshot: 5-pick
+# A cold start with a save must open the home screen.
+- launchApp: { stopApp: true }
+- extendedWaitUntil: { visible: "PLAY", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 8000 }
+- takeScreenshot: 7-start
+- tapOn: "SHOP"
+- extendedWaitUntil: { visible: "CAT LOOKS", timeout: 30000 }
+- tapOn: "CAT LOOKS"
+- extendedWaitUntil: { visible: "Rockstar", timeout: 30000 }
+- tapOn: "Rockstar"
+- waitForAnimationToEnd: { timeout: 6000 }
+- takeScreenshot: 6-shop
