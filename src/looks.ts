@@ -11,5 +11,5 @@ export const LOOKS: LookInfo[] = [
   { id: 'wizard', name: 'Poofdini', price: { usd: '$3.99' }, fur: '#5E8BFF', pale: '#DDE9FF', glove: '#FFC21A', eye: '#FFE14D', back: '#FF5E4D' },
   { id: 'king', name: 'His Majesty', price: { usd: '$4.99' }, fur: '#E9A12B', pale: '#FFF3C9', glove: '#E8303A', eye: '#38E0B0', back: '#4E12B0' },
 ];
-export const PACK = { name: 'Supporter Pack', usd: '$9.99', what: 'All looks + golden bell' };
+export const PACK = { sku: 'pack_supporter', name: 'Supporter Pack', usd: '$9.99', what: 'All looks + golden bell' };
 export const lookOf = (id: Look) => LOOKS.find((l) => l.id === id)!;

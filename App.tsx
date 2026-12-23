@@ -15,11 +15,13 @@ import { billFor, chainOf, nearest, noLevels, roundPay, upOf, type Offer } from 
 import { STEP, isPerfect, mostOf, newFall, steer, stepFall, windOn, type Fall, type Happening, type Knock } from './src/fall';
 import { makeLayout, windAt, type Layout } from './src/layout';
 import { LOOKS, PACK, lookOf, type Look } from './src/looks';
+import { grant, lookFor, skuOf } from './src/store';
+import { useTill } from './src/useTill';
 import { plan } from './src/nudge';
 import { drew, due, newPace, shouldWait } from './src/pace';
 import { flick, newPush, slide, tick, type Push } from './src/push';
 import { askNudges, setNudges } from './src/remind';
-import { bank, buyLook, buyPlace, buyUp, canRebirth, dailyDone, endRound, giveLook, helpOf, newSave, readSave, rebirth, setupOf, type Save } from './src/save';
+import { bank, buyLook, buyPlace, buyUp, canRebirth, dailyDone, endRound, helpOf, newSave, readSave, rebirth, setupOf, type Save } from './src/save';
 import { play, playSmash, setSound, startSound } from './src/sound';
 import { sayOf } from './src/tasks';
 import { AQUA, Arrow, Bar, Btn, COBALT, CORAL, Coin, Cross, DIM, GREEN, Gauge, House, Hud, INK, Logo, NATIVE, Outlined, PINK, Paw, Pay, PopIn, Pops, Pulse, Receipt, Round, SUN, Speaker, font, type HudRef, type PopsRef } from './src/ui';
@@ -80,6 +82,7 @@ function Play() {
   const [last, setLast] = useState<Done | null>(null), [end, setEnd] = useState<End | null>(null), [score, setScore] = useState<{ day: number; score: Score; coins: number } | null>(null);
   const [panel, setPanel] = useState<'shop' | 'tasks' | 'stickers' | 'life' | null>(null), [tab, setTab] = useState<'ups' | 'cat'>('ups'), [tried, setTried] = useState<Look>('tux');
   const [sale, setSale] = useState<Sale | null>(null), [sound, setSoundOn] = useState(true), [today, setToday] = useState(() => dayOf(new Date()));
+  const [loaded, setLoaded] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; text: string; pay: number }[]>([]);
   const pops = useRef<PopsRef>(null), hud = useRef<HudRef>(null), wipe = useRef(new Animated.Value(0)).current, ids = useRef(0), spot = useRef({ x: 0, y: 0 }).current;
   const [wipeColor, setWipeColor] = useState(CORAL);
@@ -220,7 +223,7 @@ function Play() {
     startSound();
     AsyncStorage.getItem(SOUND_KEY).then((v) => { if (v === 'off') { setSoundOn(false); setSound(false); } }).catch(() => {});
     AsyncStorage.getItem(SAVE_KEY).catch(() => null).then((text) => {
-      const s = readSave(text); purse.current = s; setSave(s); setTried(s.look); world.dress(s.look, s.bell); remind(s);
+      const s = readSave(text); purse.current = s; setSave(s); setTried(s.look); world.dress(s.look, s.bell); remind(s); setLoaded(true);
       if (s.knocks === 0) { g.current.place = s.place; ready(0); } else goHome();
     });
     const sub = AppState.addEventListener('change', (state) => {
@@ -239,20 +242,28 @@ function Play() {
   };
   useEffect(() => { if (!toasts.length) return; const t = setTimeout(() => setToasts((l) => l.slice(1)), 2300); return () => clearTimeout(t); }, [toasts]);
 
-  const openShop = (t: 'ups' | 'cat' = 'ups') => { play('tap'); setTab(t); setTried(purse.current.look); setPanel('shop'); world.go('cat', 0.4); };
+  const openShop = (t: 'ups' | 'cat' = 'ups') => { play('tap'); till.look(); setTab(t); setTried(purse.current.look); setPanel('shop'); world.go('cat', 0.4); };
   const closeShop = () => { play('tap'); world.dress(purse.current.look, purse.current.bell); setPanel(null); world.go(g.current.phase === 'home' ? 'home' : 'cat', 0.35); };
   const cheer = (n = 40) => { play('buy'); buzz('good'); world.nod(); world.party(n); };
   const moved = (s: Save) => { keep(s); scenery(s); cheer(110); play('meow'); };
   const upgrade = (id: Parameters<typeof buyUp>[1]) => { const s = buyUp(purse.current, id); if (s) { keep(s); cheer(); } };
   const purchase = (o: Offer) => { if (o.is === 'up') upgrade(o.up); else { const s = buyPlace(purse.current); if (s) moved(s); } };
   const wear = (s: Save) => { keep(s); world.dress(s.look, s.bell); setTried(s.look); cheer(80); };
+  const till = useTill(loaded, async (sku, asked) => {
+    const s = grant(purse.current, sku), look = lookFor(sku);
+    if (s !== purse.current) keep(s);
+    if (asked && look) { wear({ ...purse.current, look }); setSale(null); }
+    // keep() swallows a failed write; the receipt may only be finished once the goods are really saved.
+    await AsyncStorage.setItem(SAVE_KEY, JSON.stringify(purse.current));
+  });
+  const sell = (sku: string, name: string, usd: string, what: string, look: Look) => { play('tap'); till.hush(); setSale({ sku, name, usd, what, look }); };
   const takeLook = (id: Look) => {
     const s = purse.current, info = lookOf(id);
     if (s.looks.includes(id)) { wear({ ...s, look: id }); return; }
-    if (info.price && 'usd' in info.price) { play('tap'); setSale({ name: info.name, usd: info.price.usd, what: 'A new look for the cat.', look: id, give: () => wear(giveLook(purse.current, id)) }); return; }
+    if (info.price && 'usd' in info.price) { sell(skuOf(id), info.name, info.price.usd, 'A new look for the cat.', id); return; }
     const next = buyLook(s, id); if (next) wear(next);
   };
-  const takePack = () => { play('tap'); setSale({ name: PACK.name, usd: PACK.usd, what: PACK.what, look: 'king', give: () => wear({ ...purse.current, looks: LOOKS.map((l) => l.id), look: 'king', bell: true }) }); };
+  const takePack = () => sell(PACK.sku, PACK.name, PACK.usd, PACK.what, 'king');
   const flipSound = () => { const v = !sound; setSoundOn(v); setSound(v); AsyncStorage.setItem(SOUND_KEY, v ? 'on' : 'off').catch(() => {}); if (v) play('tap'); };
   const share = () => { const d = purse.current.daily; play('tap'); Share.share({ message: shareText(d.day, d.score) }).catch(() => {}); };
   const daily = () => { const d = dayOf(new Date()); setToday(d); if (purse.current.daily.day === d) share(); else start(d); };
@@ -337,12 +348,12 @@ function Play() {
 
       {panel === 'shop' && <>
         <View pointerEvents="box-none" style={[s.top, { top: inset.top + 8 }]}>{purseBox}<Round name="Close shop" color={CORAL} onPress={closeShop}><Cross /></Round></View>
-        <ShopSheet save={save} tab={tab} tried={tried} bottom={inset.bottom} onTab={(t) => { play('tap'); setTab(t); }} onUp={upgrade} onPlace={() => { const n = buyPlace(purse.current); if (n) moved(n); }} onLife={() => { play('tap'); setPanel('life'); }} onTry={(l) => { play('tap'); setTried(l); world.dress(l, purse.current.bell); world.nod(); }} onTake={takeLook} onPack={takePack} />
+        <ShopSheet save={save} till={till} tab={tab} tried={tried} bottom={inset.bottom} onTab={(t) => { play('tap'); setTab(t); }} onUp={upgrade} onPlace={() => { const n = buyPlace(purse.current); if (n) moved(n); }} onLife={() => { play('tap'); setPanel('life'); }} onTry={(l) => { play('tap'); setTried(l); world.dress(l, purse.current.bell); world.nod(); }} onTake={takeLook} onPack={takePack} />
       </>}
       {panel === 'tasks' && <Tasks save={save} day={today} onNudge={() => answer(save.nudge !== 'on')} onClose={() => { play('tap'); setPanel(null); }} />}
       {panel === 'stickers' && <Stickers save={save} top={inset.top} bottom={inset.bottom} onClose={() => { play('tap'); setPanel(null); }} />}
       {panel === 'life' && <LifeBox save={save} onPick={(t) => { keep(rebirth(purse.current, t)); goHome(); cheer(150); play('meow'); }} onNo={() => { play('tap'); setPanel(null); world.go(g.current.phase === 'home' ? 'home' : 'cat', 0); }} />}
-      {sale && <SaleBox sale={sale} onYes={() => { sale.give(); setSale(null); }} onNo={() => { play('tap'); setSale(null); }} />}
+      {sale && <SaleBox sale={sale} till={till} onNo={() => { play('tap'); setSale(null); }} />}
       {toasts[0] && phase !== 'fall' && <Toast key={toasts[0].id} text={toasts[0].text} pay={toasts[0].pay} top={inset.top + (phase === 'land' ? 112 : 8)} />}
       <Animated.View pointerEvents="none" style={[s.wipe, { left: -width, width: width * 1.7, height: height * 1.5, top: -height * 0.25, backgroundColor: wipeColor, transform: [{ translateX: wipe.interpolate({ inputRange: [0, 0.5, 1], outputRange: [-width * 1.6, width * 0.65, width * 2.9] }) }, { rotate: '9deg' }] }]} />
       {paused && <Pressable accessibilityRole="button" accessibilityLabel="Keep going" onPress={resume} style={[s.veil, { gap: 18 }]}><Outlined text="PAUSED" style={{ ...font, fontSize: 52, lineHeight: 62, color: '#fff' }} /><Text style={[font, { color: SUN, fontSize: 22 }]}>TAP TO KEEP GOING</Text></Pressable>}

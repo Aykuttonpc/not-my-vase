@@ -8,7 +8,7 @@
     "userInterfaceStyle": "light",
     "backgroundColor": "#2B1055",
     "ios": {
-      "bundleIdentifier": "com.notmyvase.app",
+      "bundleIdentifier": "com.oopsgames.notmyvase",
       "supportsTablet": false,
       "config": {
         "usesNonExemptEncryption": false
@@ -49,7 +49,7 @@
       }
     },
     "android": {
-      "package": "com.notmyvase.app",
+      "package": "com.oopsgames.notmyvase",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-front.png",
         "backgroundColor": "#FF5A3C"
@@ -99,7 +99,8 @@
         }
       ],
       "./plugins/no-push",
-      "expo-notifications"
+      "expo-notifications",
+      "expo-iap"
     ]
   }
 }

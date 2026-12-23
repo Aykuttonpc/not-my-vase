@@ -4,10 +4,13 @@ import { LAST, PLACES, short } from './data';
 import { UPS, costOf, placeCost, type Up } from './economy';
 import { LOOKS, PACK, lookOf, type Look } from './looks';
 import { canRebirth, type Save } from './save';
+import { ShopLinks } from './ShopLinks';
+import { skuOf } from './store';
 import { TWISTS, offerFor, type Twist } from './twists';
 import { AQUA, Bar, Btn, CORAL, CatFace, Coin, DIM, GREEN, INK, PINK, PopIn, SUN, font, shade } from './ui';
+import type { Till } from './useTill';
 
-export type Sale = { name: string; usd: string; what: string; look: Look; give: () => void };
+export type Sale = { sku: string; name: string; usd: string; what: string; look: Look };
 export const SHOP_H = 448;
 const GLYPH: Record<Up, string> = { paw: '🐾', shine: '✨', claws: '💥', tail: '🎯' };
 
@@ -15,7 +18,7 @@ const Price = ({ cost, can, color }: { cost: number; can: boolean; color: string
   <View style={[s.price, { backgroundColor: can ? color : '#D9D6EE', borderColor: can ? shade(color) : '#C2BEDF' }]}><Coin size={19} /><Text numberOfLines={1} adjustsFontSizeToFit style={[s.priceText, !can && { color: DIM }]}>{short(cost)}</Text></View>
 );
 
-export function ShopSheet({ save, tab, tried, bottom, onTab, onUp, onPlace, onLife, onTry, onTake, onPack }: { save: Save; tab: 'ups' | 'cat'; tried: Look; bottom: number; onTab: (t: 'ups' | 'cat') => void; onUp: (u: Up) => void; onPlace: () => void; onLife: () => void; onTry: (l: Look) => void; onTake: (l: Look) => void; onPack: () => void }) {
+export function ShopSheet({ save, till, tab, tried, bottom, onTab, onUp, onPlace, onLife, onTry, onTake, onPack }: { save: Save; till: Till; tab: 'ups' | 'cat'; tried: Look; bottom: number; onTab: (t: 'ups' | 'cat') => void; onUp: (u: Up) => void; onPlace: () => void; onLife: () => void; onTry: (l: Look) => void; onTake: (l: Look) => void; onPack: () => void }) {
   const next = save.places <= LAST ? PLACES[save.places] : null, cost = next ? placeCost(save.places, save.life) : 0, look = lookOf(tried), owned = save.looks.includes(tried);
   return (
     <View style={[s.sheet, { height: SHOP_H + bottom, paddingBottom: bottom + 12 }]}>
@@ -48,32 +51,32 @@ export function ShopSheet({ save, tab, tried, bottom, onTab, onUp, onPlace, onLi
             return (
               <Pressable key={l.id} accessibilityRole="button" accessibilityLabel={l.name} onPress={() => onTry(l.id)} style={[s.cell, { backgroundColor: l.back }, on && s.cellOn]}>
                 <CatFace look={l.id} size={58} bell={save.bell} />
-                <View style={s.tag}>{have ? <Text style={[s.tagText, { color: save.look === l.id ? GREEN : INK }]}>{save.look === l.id ? 'ON' : 'YOURS'}</Text> : l.price && 'coins' in l.price ? <><Coin size={14} /><Text style={s.tagText}>{short(l.price.coins)}</Text></> : <Text style={s.tagText}>{l.price?.usd}</Text>}</View>
+                <View style={s.tag}>{have ? <Text style={[s.tagText, { color: save.look === l.id ? GREEN : INK }]}>{save.look === l.id ? 'ON' : 'YOURS'}</Text> : l.price && 'coins' in l.price ? <><Coin size={14} /><Text style={s.tagText}>{short(l.price.coins)}</Text></> : <Text numberOfLines={1} adjustsFontSizeToFit style={s.tagText}>{l.price && till.price(skuOf(l.id), l.price.usd)}</Text>}</View>
               </Pressable>
             );
           })}</View>
           <View style={s.deal}><Text numberOfLines={1} adjustsFontSizeToFit style={s.dealName}>{look.name}</Text>
             {owned ? <Btn small label={save.look === tried ? 'WEARING' : 'WEAR'} color={save.look === tried ? '#8D88B8' : GREEN} off={save.look === tried} onPress={() => onTake(tried)} style={s.dealBtn} />
               : look.price && 'coins' in look.price ? <Btn small label={short(look.price.coins)} name={`Buy ${look.name}`} icon={<Coin size={20} />} color={GREEN} off={save.coins < look.price.coins} onPress={() => onTake(tried)} style={s.dealBtn} />
-              : <Btn small label={look.price?.usd ?? ''} name={`Get ${look.name}`} color={GREEN} onPress={() => onTake(tried)} style={s.dealBtn} />}
+              : <Btn small label={look.price ? till.price(skuOf(look.id), look.price.usd) : ''} name={`Buy ${look.name}`} color={GREEN} onPress={() => onTake(tried)} style={s.dealBtn} />}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={PACK.name} disabled={save.bell} onPress={onPack} style={[s.place, { backgroundColor: PINK, borderColor: shade(PINK) }]}><CatFace look="king" size={50} bell /><View style={{ flex: 1 }}><Text style={[s.placeName, { fontSize: 19 }]}>{PACK.name}</Text><Text style={s.placeText}>{PACK.what}</Text></View><View style={s.usd}><Text style={s.priceText2}>{save.bell ? 'YOURS' : PACK.usd}</Text></View></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={PACK.name} disabled={save.bell} onPress={onPack} style={[s.place, { backgroundColor: PINK, borderColor: shade(PINK) }]}><CatFace look="king" size={50} bell /><View style={{ flex: 1 }}><Text style={[s.placeName, { fontSize: 19 }]}>{PACK.name}</Text><Text style={s.placeText}>{PACK.what}</Text></View><View style={s.usd}><Text style={s.priceText2}>{save.bell ? 'YOURS' : till.price(PACK.sku, PACK.usd)}</Text></View></Pressable>
+          <ShopLinks till={till} color={DIM} />
         </>
       )}
     </View>
   );
 }
 
-export function SaleBox({ sale, onYes, onNo }: { sale: Sale; onYes: () => void; onNo: () => void }) {
+export function SaleBox({ sale, till, onNo }: { sale: Sale; till: Till; onNo: () => void }) {
   return (
     <View style={s.veil}>
       <PopIn style={s.box}>
-        <View style={{ marginTop: -70, backgroundColor: lookOf(sale.look).back, borderRadius: 40, padding: 12, borderWidth: 6, borderColor: '#fff' }}><CatFace look={sale.look} size={92} bell={sale.name === PACK.name} /></View>
+        <View style={{ marginTop: -70, backgroundColor: lookOf(sale.look).back, borderRadius: 40, padding: 12, borderWidth: 6, borderColor: '#fff' }}><CatFace look={sale.look} size={92} bell={sale.sku === PACK.sku} /></View>
         <Text style={s.boxTitle}>{sale.name}</Text>
         <Text style={s.boxText}>{sale.what}</Text>
-        <Text style={[s.boxTitle, { color: CORAL, fontSize: 38 }]}>{sale.usd}</Text>
-        <Text style={s.free}>{"Free while we test.\nYou won't be charged."}</Text>
-        <Btn label="GET IT FREE" color={GREEN} onPress={onYes} style={{ alignSelf: 'stretch' }} />
+        <Btn label={till.busy ? 'ONE SECOND...' : `BUY ${till.price(sale.sku, sale.usd)}`} color={GREEN} onPress={() => till.pay(sale.sku)} style={{ alignSelf: 'stretch', marginTop: 6 }} />
+        {till.note !== '' && <Text style={s.boxNote}>{till.note}</Text>}
         <Btn small dark label="NOT NOW" color="#E4E1F7" onPress={onNo} style={{ alignSelf: 'stretch' }} />
       </PopIn>
     </View>
@@ -114,7 +117,7 @@ const s = StyleSheet.create({
   placeName: { ...font, fontSize: 22, color: '#fff' },
   placeText: { ...font, fontSize: 13, color: '#fff' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8 },
-  cell: { width: '23.7%', height: 98, borderRadius: 20, alignItems: 'center', justifyContent: 'space-between', paddingTop: 7, paddingBottom: 6, borderWidth: 4, borderColor: 'transparent' },
+  cell: { width: '23.7%', height: 94, borderRadius: 20, alignItems: 'center', justifyContent: 'space-between', paddingTop: 7, paddingBottom: 6, borderWidth: 4, borderColor: 'transparent' },
   cellOn: { borderColor: INK },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#fff', borderRadius: 9, height: 20, paddingHorizontal: 6 },
   tagText: { ...font, fontSize: 12 },
@@ -127,6 +130,6 @@ const s = StyleSheet.create({
   box: { alignSelf: 'stretch', backgroundColor: '#fff', borderRadius: 32, padding: 18, alignItems: 'center', gap: 8, marginTop: 50 },
   boxTitle: { ...font, fontSize: 27, textAlign: 'center' },
   boxText: { ...font, fontSize: 15, color: DIM, textAlign: 'center', lineHeight: 21 },
-  free: { ...font, fontSize: 16, lineHeight: 22, color: GREEN, textAlign: 'center', marginBottom: 4 },
+  boxNote: { ...font, fontSize: 13, color: DIM, textAlign: 'center' },
   twist: { alignSelf: 'stretch', height: 86, borderRadius: 24, borderWidth: 5, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14 },
 });
