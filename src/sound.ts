@@ -75,7 +75,7 @@ function refresh(active = AppState.currentState !== 'background') {
     if (!on || !active) { tune?.pause(); return; }
     tune ??= createAudioPlayer(music);
     tune.loop = true;
-    tune.volume = 0.35;
+    tune.volume = 0.25;
     tune.play();
   });
 }
