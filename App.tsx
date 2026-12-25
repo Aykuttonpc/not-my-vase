@@ -5,7 +5,7 @@ import { useFonts } from 'expo-font';
 import * as Haptics from 'expo-haptics';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
+import { Animated, AppState, Easing, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AskNudge, DailyCard, DailyResult, Stickers, Tasks, Toast } from './src/Extras';
 import { LifeBox, SHOP_H, SaleBox, ShopSheet, type Sale, type ShopTab } from './src/Shop';
@@ -20,6 +20,8 @@ import { makeLayout, windAt, type Layout } from './src/layout';
 import { LOOKS, PACK, lookOf, type Look } from './src/looks';
 import { COINS, STARTER, coinsIn, untried, grant, lookFor, skuOf } from './src/store';
 import { useTill } from './src/useTill';
+import { brag, More } from './src/More';
+import { goodMoment } from './src/review';
 import { Badges, Count, Near } from './src/Badges';
 import { nearOf, readyIn, rowsOf, takeBadge } from './src/badges';
 import { plan } from './src/nudge';
@@ -167,8 +169,9 @@ function Play() {
     if (now.day !== null) { cut(SUN, () => { setLast(null); world.go('cat', 0); world.party(70); go('daily'); }); return; }
     if (now.done.length < 3) { const i = now.done.length; cut(PLACES[now.place].color, () => ready(i)); return; }
     const best = [...now.done].sort((a, b) => b.coins - a.coins)[0], coins = now.done.reduce((n, d) => n + d.coins, 0);
-    setEnd({ coins, bill: now.done.reduce((n, d) => n + d.bill, 0), best, place: now.place, record: purse.current.rounds > 1 && coins >= purse.current.best });
-    cut(COBALT, () => { setLast(null); now.fall = null; world.go('cat', 0); go('result'); });
+    const record = purse.current.rounds > 1 && coins >= purse.current.best;
+    setEnd({ coins, bill: now.done.reduce((n, d) => n + d.bill, 0), best, place: now.place, record });
+    cut(COBALT, () => { setLast(null); now.fall = null; world.go('cat', 0); go('result'); if (record || isPerfect(best.knock)) goodMoment(() => now.phase === 'result' && now.done.includes(best)); });
   };
 
   const tell = (e: Happening, f: Fall) => {
@@ -284,7 +287,7 @@ function Play() {
   const deal = phase !== 'result' ? null : lent ? (save.looks.includes(lent) ? null : lent) : freeTry(save.rounds, untried(save)) as Look | undefined;
   const takePack = () => sell(PACK.sku, PACK.name, PACK.usd, PACK.what, 'king');
   const flipSound = () => { const v = !sound; setSoundOn(v); setSound(v); AsyncStorage.setItem(SOUND_KEY, v ? 'on' : 'off').catch(() => {}); if (v) play('tap'); };
-  const share = () => { const d = purse.current.daily; play('tap'); Share.share({ message: shareText(d.day, d.score) }).catch(() => {}); };
+  const share = () => { const d = purse.current.daily; play('tap'); brag(shareText(d.day, d.score)); };
   const daily = () => { const d = dayOf(new Date()); setToday(d); if (purse.current.daily.day === d) share(); else start(d); };
   const take = (id: string) => {
     const got = takeBadge(purse.current, id);
@@ -341,7 +344,7 @@ function Play() {
               : offer && <View style={s.offer}><View style={{ flex: 1, gap: 6 }}><View style={s.between}><Text numberOfLines={1} style={[font, { fontSize: 19, color: offerColor }]}>{offerName}</Text><Text style={s.dim}>{`${short(Math.min(save.coins, offer.cost))} / ${short(offer.cost)}`}</Text></View><Bar part={save.coins / offer.cost} color={offerColor} height={20} /></View><Btn small label="BUY" name={`Buy ${offerName}`} color={offerColor} off={save.coins < offer.cost} onPress={() => purchase(offer)} style={{ width: 92 }} /></View>}
             {deal ? <Deal look={deal} keep={!!lent} till={till} onTry={() => start(null, deal)} /> : <Near row={nearOf(save)} onPress={() => { play('tap'); setPanel('badges'); }} />}
             <Btn label="AGAIN" color={GREEN} onPress={() => start()} style={{ height: 74 }} />
-            <View style={s.pair}><Btn small label="HOME" color={AQUA} onPress={() => { play('tap'); goHome(); }} style={s.grow} /><Btn small label="SHOP" color={PINK} onPress={() => openShop()} style={s.grow} /></View>
+            <View style={s.pair}><Btn small label="HOME" color={AQUA} onPress={() => { play('tap'); goHome(); }} style={s.grow} /><Btn small dark label="SHARE" color={SUN} onPress={() => { play('tap'); brag(`🐱💥 My cat did ${money(end.bill)} of damage in Not My Vase. Beat that.`); }} style={s.grow} /><Btn small label="SHOP" color={PINK} onPress={() => openShop()} style={s.grow} /></View>
           </View>
         </>
       )}
@@ -357,7 +360,7 @@ function Play() {
 
       {phase === 'home' && !panel && (
         <>
-          <View pointerEvents="box-none" style={[s.top, { top: inset.top + 8 }]}>{purseBox}{save.life > 1 && <View style={s.life}><Text style={[font, { color: '#fff', fontSize: 15 }]}>{`LIFE ${save.life}`}</Text></View>}<Round name={sound ? 'Turn sound off' : 'Turn sound on'} color={COBALT} onPress={flipSound}><Speaker on={sound} /></Round></View>
+          <View pointerEvents="box-none" style={[s.top, { top: inset.top + 8 }]}>{purseBox}{save.life > 1 && <View style={s.life}><Text style={[font, { color: '#fff', fontSize: 15 }]}>{`LIFE ${save.life}`}</Text></View>}<View style={{ flexDirection: 'row', gap: 7 }}><More font={font} look={s.more} onTap={() => play('tap')} /><Round name={sound ? 'Turn sound off' : 'Turn sound on'} color={COBALT} onPress={flipSound}><Speaker on={sound} /></Round></View></View>
           <View pointerEvents="none" style={[s.name, { top: inset.top + 54 }]}><Logo size={Math.min(74, height / 10.5)} /></View>
           <View style={[s.menu, { bottom: pad }]}>
             <View style={s.travel}>
@@ -439,6 +442,7 @@ const s = StyleSheet.create({
   spotText: { ...font, fontSize: 15, color: '#fff', opacity: 0.92 },
   pair: { flexDirection: 'row', gap: 9 },
   grow: { flex: 1 },
+  more: { width: 48, height: 48, borderRadius: 24, backgroundColor: PINK, borderBottomWidth: 4, borderColor: '#C41F70' },
   end: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#fff', borderTopLeftRadius: 32, borderTopRightRadius: 32, padding: 16, gap: 11 },
   endTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   earned: { ...font, fontSize: 46, lineHeight: 54, flexShrink: 1 },
