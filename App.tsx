@@ -8,7 +8,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, AppState, Easing, Platform, Pressable, Share, StyleSheet, Text, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AskNudge, DailyCard, DailyResult, Stickers, Tasks, Toast } from './src/Extras';
-import { LifeBox, SHOP_H, SaleBox, ShopSheet, type Sale } from './src/Shop';
+import { LifeBox, SHOP_H, SaleBox, ShopSheet, type Sale, type ShopTab } from './src/Shop';
+import { Offer as Deal } from './src/Offer';
+import { freeTry } from './src/deal';
 import { dayOf, dropOf, medalOf, scoreOf, shareText, totalOf, visit, type Score } from './src/daily';
 import { LAST, PLACES, short, thingOf } from './src/data';
 import { billFor, chainOf, nearest, noLevels, roundPay, upOf, type Offer } from './src/economy';
@@ -16,7 +18,7 @@ import { COIN, EVENTS, GOLD, PRIZES, eventFor } from './src/events';
 import { STEP, isPerfect, knockOf, mostOf, newFall, steer, stepFall, windOn, type Fall, type Happening, type Knock } from './src/fall';
 import { makeLayout, windAt, type Layout } from './src/layout';
 import { LOOKS, PACK, lookOf, type Look } from './src/looks';
-import { grant, lookFor, skuOf } from './src/store';
+import { COINS, STARTER, coinsIn, untried, grant, lookFor, skuOf } from './src/store';
 import { useTill } from './src/useTill';
 import { Badges, Count, Near } from './src/Badges';
 import { nearOf, readyIn, rowsOf, takeBadge } from './src/badges';
@@ -83,7 +85,7 @@ function Play() {
   const [phase, setPhase] = useState<Phase>('load');
   const [teeter, setTeeter] = useState(0), [touched, setTouched] = useState(false), [paused, setPaused] = useState(false);
   const [last, setLast] = useState<Done | null>(null), [end, setEnd] = useState<End | null>(null), [score, setScore] = useState<{ day: number; score: Score; coins: number } | null>(null);
-  const [panel, setPanel] = useState<'shop' | 'tasks' | 'stickers' | 'life' | 'badges' | null>(null), [tab, setTab] = useState<'ups' | 'cat'>('ups'), [tried, setTried] = useState<Look>('tux');
+  const [panel, setPanel] = useState<'shop' | 'tasks' | 'stickers' | 'life' | 'badges' | null>(null), [tab, setTab] = useState<ShopTab>('ups'), [lent, setLent] = useState<Look | null>(null), [tried, setTried] = useState<Look>('tux');
   const [sale, setSale] = useState<Sale | null>(null), [sound, setSoundOn] = useState(true), [today, setToday] = useState(() => dayOf(new Date()));
   const [loaded, setLoaded] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; text: string; pay: number }[]>([]);
@@ -105,7 +107,7 @@ function Play() {
   const homeShift = Math.min(0.42, (278 + inset.bottom) / height * 0.62), shopShift = Math.max(0.3, 1 - ((height - SHOP_H - inset.bottom + 62) / height) * 1.02);
   useEffect(() => { world.fit(width / height, homeShift, shopShift); }, [world, width, height, homeShift, shopShift]);
 
-  const goHome = () => { const now = g.current; now.timers = []; now.push = now.fall = null; now.day = null; now.done = []; setEnd(null); setScore(null); setLast(null); setPanel(null); setToday(dayOf(new Date())); scenery(purse.current); world.go('home', 0); go('home'); };
+  const goHome = () => { const now = g.current; now.timers = []; now.push = now.fall = null; now.day = null; now.done = []; setEnd(null); setScore(null); setLast(null); setPanel(null); setLent(null); world.dress(purse.current.look, purse.current.bell); setToday(dayOf(new Date())); scenery(purse.current); world.go('home', 0); go('home'); };
 
   /** Puts the next thing on the shelf. */
   const ready = (thing: number) => {
@@ -117,11 +119,12 @@ function Play() {
     world.go('shelf', 0); now.hand.fresh = false;
     setTouched(false); setTeeter(0); setLast(null); go('push');
   };
-  const start = (day: number | null = null) => {
+  const start = (day: number | null = null, look: Look | null = null) => {
+    if (look) keep({ ...purse.current, tried: [...purse.current.tried, look] });
     const now = g.current, s = purse.current;
     now.timers = []; now.day = day; now.done = []; now.place = day === null ? s.place : dropOf(day).place;
     play('tap'); buzz('light');
-    cut(PLACES[now.place].color, () => { setEnd(null); setScore(null); setPanel(null); ready(day === null ? 0 : dropOf(day).thing); });
+    cut(PLACES[now.place].color, () => { setLent(look); world.dress(look ?? s.look, s.bell); setEnd(null); setScore(null); setPanel(null); ready(day === null ? 0 : dropOf(day).thing); });
   };
 
   const letGo = () => {
@@ -252,17 +255,17 @@ function Play() {
   };
   useEffect(() => { if (!toasts.length) return; const t = setTimeout(() => setToasts((l) => l.slice(1)), 2300); return () => clearTimeout(t); }, [toasts]);
 
-  const openShop = (t: 'ups' | 'cat' = 'ups') => { play('tap'); till.look(); setTab(t); setTried(purse.current.look); setPanel('shop'); world.go('cat', 0.4); };
+  const openShop = (t: ShopTab = 'ups') => { play('tap'); till.look(); setTab(t); setTried(purse.current.look); setPanel('shop'); world.go('cat', 0.4); };
   const closeShop = () => { play('tap'); world.dress(purse.current.look, purse.current.bell); setPanel(null); world.go(g.current.phase === 'home' ? 'home' : 'cat', 0.35); };
   const cheer = (n = 40) => { play('buy'); buzz('good'); world.nod(); world.party(n); };
   const moved = (s: Save) => { keep(s); scenery(s); cheer(110); play('meow'); };
   const upgrade = (id: Parameters<typeof buyUp>[1]) => { const s = buyUp(purse.current, id); if (s) { keep(s); cheer(); } };
   const purchase = (o: Offer) => { if (o.is === 'up') upgrade(o.up); else { const s = buyPlace(purse.current); if (s) moved(s); } };
   const wear = (s: Save) => { keep(s); world.dress(s.look, s.bell); setTried(s.look); cheer(80); };
-  const till = useTill(loaded, async (sku, asked) => {
-    const s = grant(purse.current, sku), look = lookFor(sku);
+  const till = useTill(loaded, async (sku, asked, id) => {
+    const s = grant(purse.current, sku, id), look = lookFor(sku);
     if (s !== purse.current) keep(s);
-    if (asked && look) { wear({ ...purse.current, look }); setSale(null); }
+    if (asked && look) { wear({ ...purse.current, look }); setSale(null); } else if (asked) { setSale(null); cheer(120); }
     // keep() swallows a failed write; the receipt may only be finished once the goods are really saved.
     await AsyncStorage.setItem(SAVE_KEY, JSON.stringify(purse.current));
   });
@@ -273,6 +276,12 @@ function Play() {
     if (info.price && 'usd' in info.price) { sell(skuOf(id), info.name, info.price.usd, 'A new look for the cat.', id); return; }
     const next = buyLook(s, id); if (next) wear(next);
   };
+  const takeCoins = (sku: string) => {
+    const pack = COINS.find((c) => c.sku === sku), s = purse.current;
+    if (pack) sell(sku, pack.name, pack.usd, `${short(coinsIn(s, pack.rounds))} coins. They never run out.`, s.look);
+    else sell(sku, STARTER.name, STARTER.usd, `Chef Whoops and ${short(coinsIn(s, STARTER.rounds))} coins, together for less.`, STARTER.look);
+  };
+  const deal = phase !== 'result' ? null : lent ? (save.looks.includes(lent) ? null : lent) : freeTry(save.rounds, untried(save)) as Look | undefined;
   const takePack = () => sell(PACK.sku, PACK.name, PACK.usd, PACK.what, 'king');
   const flipSound = () => { const v = !sound; setSoundOn(v); setSound(v); AsyncStorage.setItem(SOUND_KEY, v ? 'on' : 'off').catch(() => {}); if (v) play('tap'); };
   const share = () => { const d = purse.current.daily; play('tap'); Share.share({ message: shareText(d.day, d.score) }).catch(() => {}); };
@@ -330,7 +339,7 @@ function Play() {
             <View style={s.moment}><Text style={{ fontSize: 32 }}>{thingOf(end.place, end.best.thing).emoji}</Text><View style={{ flex: 1 }}><Text style={s.dim}>BEST MOMENT</Text><Text numberOfLines={1} adjustsFontSizeToFit style={s.momentText}>{isPerfect(end.best.knock) ? 'Flick + bullseye!' : `${end.best.knock.smashed} smashed, ${['off target', 'on target', 'bullseye!'][end.best.knock.landing]}`}</Text></View><Text style={[font, { fontSize: 18 }]}>+{short(end.best.coins)}</Text></View>
             {reborn ? <Btn label="NINE LIVES" color="#8B3DFF" onPress={() => { play('tap'); setPanel('life'); }} />
               : offer && <View style={s.offer}><View style={{ flex: 1, gap: 6 }}><View style={s.between}><Text numberOfLines={1} style={[font, { fontSize: 19, color: offerColor }]}>{offerName}</Text><Text style={s.dim}>{`${short(Math.min(save.coins, offer.cost))} / ${short(offer.cost)}`}</Text></View><Bar part={save.coins / offer.cost} color={offerColor} height={20} /></View><Btn small label="BUY" name={`Buy ${offerName}`} color={offerColor} off={save.coins < offer.cost} onPress={() => purchase(offer)} style={{ width: 92 }} /></View>}
-            <Near row={nearOf(save)} onPress={() => { play('tap'); setPanel('badges'); }} />
+            {deal ? <Deal look={deal} keep={!!lent} till={till} onTry={() => start(null, deal)} /> : <Near row={nearOf(save)} onPress={() => { play('tap'); setPanel('badges'); }} />}
             <Btn label="AGAIN" color={GREEN} onPress={() => start()} style={{ height: 74 }} />
             <View style={s.pair}><Btn small label="HOME" color={AQUA} onPress={() => { play('tap'); goHome(); }} style={s.grow} /><Btn small label="SHOP" color={PINK} onPress={() => openShop()} style={s.grow} /></View>
           </View>
@@ -366,7 +375,7 @@ function Play() {
 
       {panel === 'shop' && <>
         <View pointerEvents="box-none" style={[s.top, { top: inset.top + 8 }]}>{purseBox}<Round name="Close shop" color={CORAL} onPress={closeShop}><Cross /></Round></View>
-        <ShopSheet save={save} till={till} tab={tab} tried={tried} bottom={inset.bottom} onTab={(t) => { play('tap'); setTab(t); }} onUp={upgrade} onPlace={() => { const n = buyPlace(purse.current); if (n) moved(n); }} onLife={() => { play('tap'); setPanel('life'); }} onTry={(l) => { play('tap'); setTried(l); world.dress(l, purse.current.bell); world.nod(); }} onTake={takeLook} onPack={takePack} />
+        <ShopSheet save={save} till={till} tab={tab} tried={tried} bottom={inset.bottom} onTab={(t) => { play('tap'); setTab(t); }} onUp={upgrade} onPlace={() => { const n = buyPlace(purse.current); if (n) moved(n); }} onLife={() => { play('tap'); setPanel('life'); }} onTry={(l) => { play('tap'); setTried(l); world.dress(l, purse.current.bell); world.nod(); }} onTake={takeLook} onPack={takePack} onCoins={takeCoins} />
       </>}
       {panel === 'badges' && <Badges rows={rowsOf(save)} bottom={inset.bottom} onTake={take} onClose={() => { play('tap'); setPanel(null); }} />}
       {panel === 'tasks' && <Tasks save={save} day={today} onNudge={() => answer(save.nudge !== 'on')} onClose={() => { play('tap'); setPanel(null); }} />}

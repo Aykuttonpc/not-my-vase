@@ -7,7 +7,7 @@ import { firstTasks, progress, wantOf, SLOTS, type Open, type Slot } from './tas
 import { TWISTS, type Twist } from './twists.ts';
 
 export type Save = {
-  v: 1; coins: number; place: number; places: number; levels: Levels; life: number; twist: Twist | null;
+  v: 1; coins: number; /** Coins that were paid for and not spent yet; a new life must not take them. */ bought: number; tried: string[]; paid: string[]; starter: boolean; place: number; places: number; levels: Levels; life: number; twist: Twist | null;
   /** One number per thing: 1 smashed, 2 landed clean, 4 perfect. */
   stickers: number[];
   rounds: number; knocks: number; dry: number; best: number; bill: number; mooned: boolean;
@@ -19,7 +19,7 @@ export type Save = {
 export const THINGS = PLACES.length * 3;
 export const SMASHED = 1, CLEAN = 2, PERFECT = 4;
 export const newSave = (): Save => ({
-  v: 1, coins: 0, place: 0, places: 1, levels: noLevels(), life: 1, twist: null, stickers: Array(THINGS).fill(0),
+  v: 1, coins: 0, bought: 0, tried: [], paid: [], starter: false, place: 0, places: 1, levels: noLevels(), life: 1, twist: null, stickers: Array(THINGS).fill(0),
   rounds: 0, knocks: 0, dry: 0, best: 0, bill: 0, mooned: false, looks: ['tux'], look: 'tux', bell: false,
   streak: { days: 0, last: 0 }, daily: { day: -1, score: { flick: 0, smashed: 0, landing: 0 } }, tasks: firstTasks(), nudge: 'new',
   totals: { smashed: 0, flicks: 0, bulls: 0, both: 0 }, badges: {},
@@ -41,24 +41,27 @@ export function bank(s: Save, thing: number, k: Knock, bill: number): Paid {
   const next: Save = { ...s, stickers, totals, tasks: p.open, coins: s.coins + coins + pay * p.done.length, knocks: s.knocks + 1, bill: s.bill + bill, mooned: s.mooned || (s.place === LAST && thing === 2) };
   return { save: next, coins, first, tasks: p.done.map((d) => ({ ...d, pay })) };
 }
+/** Earned coins go first. */
+const spend = (s: Save, cost: number) => ({ coins: s.coins - cost, bought: Math.min(s.bought, s.coins - cost) });
+export const addBought = (s: Save, n: number): Save => ({ ...s, coins: s.coins + n, bought: s.bought + n });
 export const endRound = (s: Save, clean: boolean, coins: number): Save => ({ ...s, rounds: s.rounds + 1, dry: clean ? 0 : s.dry + 1, best: Math.max(s.best, coins) });
 export function buyUp(s: Save, id: Up): Save | null {
   const cost = costOf(id, s.levels[id], s.life);
-  return cost === null || s.coins < cost ? null : { ...s, coins: s.coins - cost, levels: { ...s.levels, [id]: s.levels[id] + 1 } };
+  return cost === null || s.coins < cost ? null : { ...s, ...spend(s, cost), levels: { ...s.levels, [id]: s.levels[id] + 1 } };
 }
 export function buyPlace(s: Save): Save | null {
   if (s.places > LAST) return null;
   const cost = placeCost(s.places, s.life);
-  return s.coins < cost ? null : { ...s, coins: s.coins - cost, places: s.places + 1, place: s.places };
+  return s.coins < cost ? null : { ...s, ...spend(s, cost), places: s.places + 1, place: s.places };
 }
 export const canRebirth = (s: Save) => s.mooned && s.places > LAST && s.life < LIVES;
 /** A new life starts poor, but it keeps everything collected. */
-export const rebirth = (s: Save, twist: Twist): Save => ({ ...s, life: s.life + 1, twist, coins: 0, places: 1, place: 0, levels: noLevels(), mooned: false, dry: 0, tasks: s.tasks.map((t) => ({ ...t, place: 0, at: t.place ? 0 : t.at })) });
+export const rebirth = (s: Save, twist: Twist): Save => ({ ...s, life: s.life + 1, twist, coins: s.bought, places: 1, place: 0, levels: noLevels(), mooned: false, dry: 0, tasks: s.tasks.map((t) => ({ ...t, place: 0, at: t.place ? 0 : t.at })) });
 export const dailyDone = (s: Save, day: number, score: Score, coins: number): Save => ({ ...s, coins: s.coins + coins, daily: { day, score }, streak: visit(s.streak, day) });
 export const giveLook = (s: Save, id: Look): Save => ({ ...s, looks: s.looks.includes(id) ? s.looks : [...s.looks, id], look: id });
 export function buyLook(s: Save, id: Look): Save | null {
   const p = LOOKS.find((l) => l.id === id)?.price;
-  return !p || !('coins' in p) || s.looks.includes(id) || s.coins < p.coins ? null : giveLook({ ...s, coins: s.coins - p.coins }, id);
+  return !p || !('coins' in p) || s.looks.includes(id) || s.coins < p.coins ? null : giveLook({ ...s, ...spend(s, p.coins) }, id);
 }
 
 /** Anything odd in the stored text falls back to a fresh value instead of breaking the start. */
@@ -70,6 +73,9 @@ export function readSave(text: string | null): Save {
     const whole = (n: unknown, least = 0, most = Number.MAX_SAFE_INTEGER): n is number => Number.isInteger(n) && (n as number) >= least && (n as number) <= most;
     const num = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
     if (num(v.coins)) s.coins = Math.floor(v.coins);
+    if (num(v.bought)) s.bought = Math.min(s.coins, Math.floor(v.bought));
+    for (const k of ['tried', 'paid'] as const) if (Array.isArray(v[k])) s[k] = v[k].filter((x: unknown) => typeof x === 'string');
+    s.starter = v.starter === true;
     if (whole(v.life, 1, LIVES)) s.life = v.life;
     if (whole(v.places, 1, PLACES.length)) s.places = v.places;
     s.place = whole(v.place, 0, s.places - 1) ? v.place : s.places - 1;

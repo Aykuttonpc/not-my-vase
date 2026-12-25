@@ -5,12 +5,13 @@ import { UPS, costOf, placeCost, type Up } from './economy';
 import { LOOKS, PACK, lookOf, type Look } from './looks';
 import { canRebirth, type Save } from './save';
 import { ShopLinks } from './ShopLinks';
-import { skuOf } from './store';
+import { COINS, STARTER, coinsIn, sellsStarter, skuOf } from './store';
 import { TWISTS, offerFor, type Twist } from './twists';
 import { AQUA, Bar, Btn, CORAL, CatFace, Coin, DIM, GREEN, INK, PINK, PopIn, SUN, font, shade } from './ui';
 import type { Till } from './useTill';
 
 export type Sale = { sku: string; name: string; usd: string; what: string; look: Look };
+export type ShopTab = 'ups' | 'coins' | 'cat';
 export const SHOP_H = 448;
 const GLYPH: Record<Up, string> = { paw: '🐾', shine: '✨', claws: '💥', tail: '🎯' };
 
@@ -18,11 +19,12 @@ const Price = ({ cost, can, color }: { cost: number; can: boolean; color: string
   <View style={[s.price, { backgroundColor: can ? color : '#D9D6EE', borderColor: can ? shade(color) : '#C2BEDF' }]}><Coin size={19} /><Text numberOfLines={1} adjustsFontSizeToFit style={[s.priceText, !can && { color: DIM }]}>{short(cost)}</Text></View>
 );
 
-export function ShopSheet({ save, till, tab, tried, bottom, onTab, onUp, onPlace, onLife, onTry, onTake, onPack }: { save: Save; till: Till; tab: 'ups' | 'cat'; tried: Look; bottom: number; onTab: (t: 'ups' | 'cat') => void; onUp: (u: Up) => void; onPlace: () => void; onLife: () => void; onTry: (l: Look) => void; onTake: (l: Look) => void; onPack: () => void }) {
+export function ShopSheet({ save, till, tab, tried, bottom, onTab, onUp, onPlace, onLife, onTry, onTake, onPack, onCoins }: { save: Save; till: Till; tab: ShopTab; tried: Look; bottom: number; onTab: (t: ShopTab) => void; onUp: (u: Up) => void; onPlace: () => void; onLife: () => void; onTry: (l: Look) => void; onTake: (l: Look) => void; onPack: () => void; onCoins: (sku: string) => void }) {
+  const off = till.off(PACK, LOOKS.flatMap((l) => (l.price && 'usd' in l.price && !save.looks.includes(l.id) ? [{ sku: skuOf(l.id), usd: l.price.usd }] : []))), more = till.off(COINS[1], [COINS[0], COINS[0], COINS[0]]);
   const next = save.places <= LAST ? PLACES[save.places] : null, cost = next ? placeCost(save.places, save.life) : 0, look = lookOf(tried), owned = save.looks.includes(tried);
   return (
     <View style={[s.sheet, { height: SHOP_H + bottom, paddingBottom: bottom + 12 }]}>
-      <View style={s.tabs}>{([['ups', 'UPGRADES'], ['cat', 'CAT LOOKS']] as const).map(([id, name]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected: tab === id }} onPress={() => onTab(id)} style={[s.tab, tab === id && { backgroundColor: id === 'ups' ? CORAL : PINK }]}><Text style={[s.tabText, tab === id && { color: '#fff' }]}>{name}</Text></Pressable>)}</View>
+      <View style={s.tabs}>{([['ups', 'UPGRADES'], ['coins', 'COINS'], ['cat', 'LOOKS']] as const).map(([id, name]) => <Pressable key={id} accessibilityRole="tab" accessibilityLabel={name} accessibilityState={{ selected: tab === id }} onPress={() => onTab(id)} style={[s.tab, tab === id && { backgroundColor: id === 'ups' ? CORAL : id === 'coins' ? '#E08A00' : PINK }]}><Text style={[s.tabText, tab === id && { color: '#fff' }]}>{name}</Text></Pressable>)}</View>
       {tab === 'ups' ? (
         <>
           {UPS.map((u) => {
@@ -44,6 +46,18 @@ export function ShopSheet({ save, till, tab, tried, bottom, onTab, onUp, onPlace
             </Pressable>
           ) : <View style={[s.place, { backgroundColor: AQUA, borderColor: shade(AQUA) }]}><Text style={[s.placeText, { flex: 1, textAlign: 'center', fontSize: 16 }]}>{save.life >= 9 ? 'Ninth life. Nothing is safe.' : 'Knock the UFO off the Moon to unlock Nine Lives'}</Text></View>}
         </>
+      ) : tab === 'coins' ? (
+        <>
+          {sellsStarter(save) && <Pressable accessibilityRole="button" accessibilityLabel={`Buy ${STARTER.name}`} onPress={() => onCoins(STARTER.sku)} style={[s.place, s.coins, { backgroundColor: PINK, borderColor: shade(PINK) }]}><CatFace look={STARTER.look} size={60} /><View style={{ flex: 1 }}><Text style={s.placeName}>{STARTER.name}</Text><Text style={s.placeText}>{`Chef Whoops + ${short(coinsIn(save, STARTER.rounds))} coins. One time only.`}</Text></View><View style={s.usd}><Text style={s.priceText2}>{till.price(STARTER.sku, STARTER.usd)}</Text></View></Pressable>}
+          {COINS.map((c, i) => (
+            <Pressable key={c.sku} accessibilityRole="button" accessibilityLabel={`Buy ${c.name}`} onPress={() => onCoins(c.sku)} style={[s.place, s.coins, { backgroundColor: i ? '#8B3DFF' : '#E08A00', borderColor: shade(i ? '#8B3DFF' : '#E08A00') }]}>
+              <Coin size={i ? 58 : 46} /><View style={{ flex: 1 }}><Text style={s.placeName}>{`${short(coinsIn(save, c.rounds))} coins`}</Text><Text style={s.placeText}>{`${c.name}. Worth ${c.rounds} rounds.`}</Text></View><View style={s.usd}><Text style={s.priceText2}>{till.price(c.sku, c.usd)}</Text></View>
+              {i === 1 && more > 0 && <View style={s.save}><Text style={s.saveText}>{`SAVE ${more}%`}</Text></View>}
+            </Pressable>
+          ))}
+          <Text style={[s.what, { textAlign: 'center' }]}>Coins never run out, and Nine Lives does not take them.</Text>
+          <ShopLinks till={till} color={DIM} />
+        </>
       ) : (
         <>
           <View style={s.grid}>{LOOKS.map((l) => {
@@ -60,7 +74,7 @@ export function ShopSheet({ save, till, tab, tried, bottom, onTab, onUp, onPlace
               : look.price && 'coins' in look.price ? <Btn small label={short(look.price.coins)} name={`Buy ${look.name}`} icon={<Coin size={20} />} color={GREEN} off={save.coins < look.price.coins} onPress={() => onTake(tried)} style={s.dealBtn} />
               : <Btn small label={look.price ? till.price(skuOf(look.id), look.price.usd) : ''} name={`Buy ${look.name}`} color={GREEN} onPress={() => onTake(tried)} style={s.dealBtn} />}
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={PACK.name} disabled={save.bell} onPress={onPack} style={[s.place, { backgroundColor: PINK, borderColor: shade(PINK) }]}><CatFace look="king" size={50} bell /><View style={{ flex: 1 }}><Text style={[s.placeName, { fontSize: 19 }]}>{PACK.name}</Text><Text style={s.placeText}>{PACK.what}</Text></View><View style={s.usd}><Text style={s.priceText2}>{save.bell ? 'YOURS' : till.price(PACK.sku, PACK.usd)}</Text></View></Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel={PACK.name} disabled={save.bell} onPress={onPack} style={[s.place, { backgroundColor: PINK, borderColor: shade(PINK) }]}><CatFace look="king" size={50} bell /><View style={{ flex: 1 }}><Text style={[s.placeName, { fontSize: 19 }]}>{PACK.name}</Text><Text style={s.placeText}>{PACK.what}</Text></View><View style={s.usd}><Text style={s.priceText2}>{save.bell ? 'YOURS' : till.price(PACK.sku, PACK.usd)}</Text></View>{!save.bell && off > 0 && <View style={s.save}><Text style={s.saveText}>{`SAVE ${off}%`}</Text></View>}</Pressable>
           <ShopLinks till={till} color={DIM} />
         </>
       )}
@@ -90,7 +104,7 @@ export function LifeBox({ save, onPick, onNo }: { save: Save; onPick: (t: Twist)
     <View style={[s.veil, { backgroundColor: 'rgba(60,14,140,0.94)' }]}>
       <PopIn style={{ alignItems: 'center', gap: 10, alignSelf: 'stretch' }}>
         <Text style={[s.boxTitle, { color: SUN, fontSize: 40 }]}>{`LIFE ${save.life + 1} OF 9`}</Text>
-        <Text style={[s.boxText, { color: '#fff' }]}>{'Coins, upgrades and places start over.\nStickers and looks stay.\nPay is x2, prices are x1.8.'}</Text>
+        <Text style={[s.boxText, { color: '#fff' }]}>{'Coins, upgrades and places start over.\nStickers, looks and coins you paid for stay.\nPay is x2, prices are x1.8.'}</Text>
         <Text style={[s.boxTitle, { color: '#fff', marginTop: 8 }]}>Pick a twist</Text>
         {two.map((id) => { const t = TWISTS.find((x) => x.id === id)!; return (
           <Pressable key={id} accessibilityRole="button" accessibilityLabel={t.name} onPress={() => setPick(id)} style={[s.twist, { backgroundColor: t.color, borderColor: pick === id ? '#fff' : shade(t.color) }]}><Text style={{ fontSize: 38 }}>{ICON[id]}</Text><View style={{ flex: 1 }}><Text style={s.placeName}>{t.name}</Text><Text style={[s.placeText, { fontSize: 14 }]}>{t.what}</Text></View></Pressable>
@@ -106,6 +120,9 @@ const s = StyleSheet.create({
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#fff', borderTopLeftRadius: 30, borderTopRightRadius: 30, padding: 12, justifyContent: 'space-between' },
   tabs: { flexDirection: 'row', gap: 6, backgroundColor: '#ECEAFA', borderRadius: 20, padding: 4 },
   tab: { flex: 1, height: 44, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  coins: { flex: 1, maxHeight: 100, minHeight: 80 },
+  save: { position: 'absolute', right: 8, top: -11, transform: [{ rotate: '4deg' }], backgroundColor: SUN, borderRadius: 10, borderWidth: 3, borderColor: '#fff', paddingHorizontal: 7 },
+  saveText: { ...font, fontSize: 13, color: INK },
   tabText: { ...font, fontSize: 17, color: DIM },
   row: { height: 64, borderRadius: 20, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 9 },
   glyph: { width: 46, height: 46, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
