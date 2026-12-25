@@ -13,6 +13,8 @@ export type Save = {
   rounds: number; knocks: number; dry: number; best: number; bill: number; mooned: boolean;
   looks: Look[]; look: Look; bell: boolean;
   streak: Streak; daily: { day: number; score: Score }; tasks: Open[]; nudge: 'new' | 'on' | 'off';
+  /** Lifetime counters for the badges. */
+  totals: { smashed: number; flicks: number; bulls: number; both: number }; badges: Record<string, number>;
 };
 export const THINGS = PLACES.length * 3;
 export const SMASHED = 1, CLEAN = 2, PERFECT = 4;
@@ -20,6 +22,7 @@ export const newSave = (): Save => ({
   v: 1, coins: 0, place: 0, places: 1, levels: noLevels(), life: 1, twist: null, stickers: Array(THINGS).fill(0),
   rounds: 0, knocks: 0, dry: 0, best: 0, bill: 0, mooned: false, looks: ['tux'], look: 'tux', bell: false,
   streak: { days: 0, last: 0 }, daily: { day: -1, score: { flick: 0, smashed: 0, landing: 0 } }, tasks: firstTasks(), nudge: 'new',
+  totals: { smashed: 0, flicks: 0, bulls: 0, both: 0 }, badges: {},
 });
 export const setupOf = (s: Save): Setup => ({ levels: s.levels, life: s.life, twist: s.twist });
 export const starsOf = (n: number) => (n & 1) + ((n >> 1) & 1) + ((n >> 2) & 1);
@@ -34,7 +37,8 @@ export function bank(s: Save, thing: number, k: Knock, bill: number): Paid {
   const coins = coinsFor(PLACES[s.place].things[thing], k, setupOf(s), first);
   const stickers = s.stickers.map((v, i) => (i === at ? v | SMASHED | (k.landing ? CLEAN : 0) | (k.flick && k.landing === 2 ? PERFECT : 0) : v));
   const p = progress(s.tasks, k, s.place, s.places - 1), pay = taskPay(s);
-  const next: Save = { ...s, stickers, tasks: p.open, coins: s.coins + coins + pay * p.done.length, knocks: s.knocks + 1, bill: s.bill + bill, mooned: s.mooned || (s.place === LAST && thing === 2) };
+  const was = s.totals, bull = k.landing === 2, totals = { smashed: was.smashed + k.smashed, flicks: was.flicks + (k.flick ? 1 : 0), bulls: was.bulls + (bull ? 1 : 0), both: was.both + (k.flick && bull ? 1 : 0) };
+  const next: Save = { ...s, stickers, totals, tasks: p.open, coins: s.coins + coins + pay * p.done.length, knocks: s.knocks + 1, bill: s.bill + bill, mooned: s.mooned || (s.place === LAST && thing === 2) };
   return { save: next, coins, first, tasks: p.done.map((d) => ({ ...d, pay })) };
 }
 export const endRound = (s: Save, clean: boolean, coins: number): Save => ({ ...s, rounds: s.rounds + 1, dry: clean ? 0 : s.dry + 1, best: Math.max(s.best, coins) });
@@ -81,6 +85,8 @@ export function readSave(text: string | null): Save {
     const d = v.daily?.score;
     if (whole(v.daily?.day) && whole(d?.flick, 0, 200) && whole(d?.smashed, 0, 8) && whole(d?.landing, 0, 400)) s.daily = { day: v.daily.day, score: { flick: d.flick, smashed: d.smashed, landing: d.landing } };
     if (Array.isArray(v.tasks)) s.tasks = s.tasks.map((t, i) => { const o = v.tasks[i]; return whole(o?.k) && whole(o.at) && o.at < wantOf(SLOTS[i], o.k) && whole(o.place, 0, s.places - 1) ? { k: o.k, at: o.at, place: o.place } : t; });
+    for (const k of ['smashed', 'flicks', 'bulls', 'both'] as const) if (whole(v.totals?.[k])) s.totals[k] = v.totals[k];
+    for (const [k, n] of Object.entries(v.badges ?? {})) if (whole(n)) s.badges[k] = Math.min(n, 3);
     if (v.nudge === 'on' || v.nudge === 'off') s.nudge = v.nudge;
   } catch { return newSave(); }
   return s;

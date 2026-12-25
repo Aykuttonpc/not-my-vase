@@ -1,7 +1,11 @@
 appId: com.oopsgames.notmyvase
 ---
 - launchApp
-# The first start goes straight to the shelf; a slow Mac needs a while for the picture.
+# The menu comes first; a slow Mac needs a while for the picture.
+- extendedWaitUntil: { visible: "PLAY", timeout: 90000 }
+- waitForAnimationToEnd: { timeout: 8000 }
+- takeScreenshot: 0-menu
+- tapOn: "PLAY"
 - extendedWaitUntil: { visible: "(?s).*DRAG DOWN.*", timeout: 90000 }
 - waitForAnimationToEnd: { timeout: 8000 }
 - takeScreenshot: 1-home

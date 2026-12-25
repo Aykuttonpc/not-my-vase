@@ -17,6 +17,8 @@ import { makeLayout, windAt, type Layout } from './src/layout';
 import { LOOKS, PACK, lookOf, type Look } from './src/looks';
 import { grant, lookFor, skuOf } from './src/store';
 import { useTill } from './src/useTill';
+import { Badges, Count, Near } from './src/Badges';
+import { nearOf, readyIn, rowsOf, takeBadge } from './src/badges';
 import { plan } from './src/nudge';
 import { drew, due, newPace, shouldWait } from './src/pace';
 import { flick, newPush, slide, tick, type Push } from './src/push';
@@ -80,7 +82,7 @@ function Play() {
   const [phase, setPhase] = useState<Phase>('load');
   const [teeter, setTeeter] = useState(0), [touched, setTouched] = useState(false), [paused, setPaused] = useState(false);
   const [last, setLast] = useState<Done | null>(null), [end, setEnd] = useState<End | null>(null), [score, setScore] = useState<{ day: number; score: Score; coins: number } | null>(null);
-  const [panel, setPanel] = useState<'shop' | 'tasks' | 'stickers' | 'life' | null>(null), [tab, setTab] = useState<'ups' | 'cat'>('ups'), [tried, setTried] = useState<Look>('tux');
+  const [panel, setPanel] = useState<'shop' | 'tasks' | 'stickers' | 'life' | 'badges' | null>(null), [tab, setTab] = useState<'ups' | 'cat'>('ups'), [tried, setTried] = useState<Look>('tux');
   const [sale, setSale] = useState<Sale | null>(null), [sound, setSoundOn] = useState(true), [today, setToday] = useState(() => dayOf(new Date()));
   const [loaded, setLoaded] = useState(false);
   const [toasts, setToasts] = useState<{ id: number; text: string; pay: number }[]>([]);
@@ -90,7 +92,7 @@ function Play() {
   const go = (p: Phase) => { g.current.phase = p; setPhase(p); };
   const later = (left: number, run: () => void) => { g.current.timers.push({ left, run }); };
   const keep = (s: Save) => { purse.current = s; setSave(s); AsyncStorage.setItem(SAVE_KEY, JSON.stringify(s)).catch(() => {}); };
-  const remind = (s: Save) => { setNudges(s.nudge === 'on' ? plan(new Date(), dayOf(new Date()), s.streak) : []).catch(() => {}); };
+  const remind = (s: Save) => { setNudges(s.nudge === 'on' ? plan(new Date(), dayOf(new Date()), s.streak, nearOf(s)) : []).catch(() => {}); };
   /** A stripe of colour hides the cut between two scenes. */
   const cut = (color: string, run: () => void) => {
     setWipeColor(color); wipe.setValue(0);
@@ -224,14 +226,14 @@ function Play() {
     AsyncStorage.getItem(SOUND_KEY).then((v) => { if (v === 'off') { setSoundOn(false); setSound(false); } }).catch(() => {});
     AsyncStorage.getItem(SAVE_KEY).catch(() => null).then((text) => {
       const s = readSave(text); purse.current = s; setSave(s); setTried(s.look); world.dress(s.look, s.bell); remind(s); setLoaded(true);
-      if (s.knocks === 0) { g.current.place = s.place; ready(0); } else goHome();
+      g.current.place = s.place; goHome();
     });
     const sub = AppState.addEventListener('change', (state) => {
       const now = g.current;
       if (state === 'active') setToday(dayOf(new Date()));
       else if (now.phase === 'push' || now.phase === 'fall') { now.paused = true; setPaused(true); }
     });
-    if (Platform.OS === 'web') (globalThis as Record<string, unknown>).__vase = { g, purse, world, keep, start, goHome };
+    if (Platform.OS === 'web') (globalThis as Record<string, unknown>).__vase = { g, purse, world, keep, start, goHome, setEnd, go };
     return () => sub.remove();
   }, []);
   const resume = () => {
@@ -267,6 +269,11 @@ function Play() {
   const flipSound = () => { const v = !sound; setSoundOn(v); setSound(v); AsyncStorage.setItem(SOUND_KEY, v ? 'on' : 'off').catch(() => {}); if (v) play('tap'); };
   const share = () => { const d = purse.current.daily; play('tap'); Share.share({ message: shareText(d.day, d.score) }).catch(() => {}); };
   const daily = () => { const d = dayOf(new Date()); setToday(d); if (purse.current.daily.day === d) share(); else start(d); };
+  const take = (id: string) => {
+    const got = takeBadge(purse.current, id);
+    if (!got) return;
+    keep(got.save); setToasts((l) => [...l, { id: ++ids.current, text: `${got.row.name} badge`, pay: got.row.pay }]); play('meow'); buzz('good');
+  };
   const answer = async (yes: boolean) => { play('tap'); const on = yes && await askNudges().catch(() => false), s: Save = { ...purse.current, nudge: on ? 'on' : 'off' }; keep(s); remind(s); };
   const travel = (by: number) => { const s = purse.current, to = s.place + by; if (to < 0) return; if (to >= s.places) { openShop(); return; } play('tap'); const n = { ...s, place: to }; keep(n); scenery(n); world.go('home', 0); };
 
@@ -314,6 +321,7 @@ function Play() {
             <View style={s.moment}><Text style={{ fontSize: 32 }}>{thingOf(end.place, end.best.thing).emoji}</Text><View style={{ flex: 1 }}><Text style={s.dim}>BEST MOMENT</Text><Text numberOfLines={1} adjustsFontSizeToFit style={s.momentText}>{isPerfect(end.best.knock) ? 'Flick + bullseye!' : `${end.best.knock.smashed} smashed, ${['off target', 'on target', 'bullseye!'][end.best.knock.landing]}`}</Text></View><Text style={[font, { fontSize: 18 }]}>+{short(end.best.coins)}</Text></View>
             {reborn ? <Btn label="NINE LIVES" color="#8B3DFF" onPress={() => { play('tap'); setPanel('life'); }} />
               : offer && <View style={s.offer}><View style={{ flex: 1, gap: 6 }}><View style={s.between}><Text numberOfLines={1} style={[font, { fontSize: 19, color: offerColor }]}>{offerName}</Text><Text style={s.dim}>{`${short(Math.min(save.coins, offer.cost))} / ${short(offer.cost)}`}</Text></View><Bar part={save.coins / offer.cost} color={offerColor} height={20} /></View><Btn small label="BUY" name={`Buy ${offerName}`} color={offerColor} off={save.coins < offer.cost} onPress={() => purchase(offer)} style={{ width: 92 }} /></View>}
+            <Near row={nearOf(save)} onPress={() => { play('tap'); setPanel('badges'); }} />
             <Btn label="AGAIN" color={GREEN} onPress={() => start()} style={{ height: 74 }} />
             <View style={s.pair}><Btn small label="HOME" color={AQUA} onPress={() => { play('tap'); goHome(); }} style={s.grow} /><Btn small label="SHOP" color={PINK} onPress={() => openShop()} style={s.grow} /></View>
           </View>
@@ -342,6 +350,7 @@ function Play() {
             <Pulse><Btn label="PLAY" color={CORAL} onPress={() => start()} style={{ height: 78 }} /></Pulse>
             <DailyCard day={today} save={save} onPress={daily} />
             <View style={s.pair}><Btn small label="SHOP" color={PINK} onPress={() => openShop()} style={s.grow} /><Btn small label="STICKERS" color={AQUA} onPress={() => { play('tap'); setPanel('stickers'); }} style={{ flex: 1.25 }} /><Btn small label="TASKS" color={COBALT} onPress={() => { play('tap'); setPanel('tasks'); }} style={s.grow} /></View>
+            <View><Btn small label="BADGES" color="#8B3DFF" onPress={() => { play('tap'); setPanel('badges'); }} /><Count n={readyIn(save)} /></View>
           </View>
         </>
       )}
@@ -350,6 +359,7 @@ function Play() {
         <View pointerEvents="box-none" style={[s.top, { top: inset.top + 8 }]}>{purseBox}<Round name="Close shop" color={CORAL} onPress={closeShop}><Cross /></Round></View>
         <ShopSheet save={save} till={till} tab={tab} tried={tried} bottom={inset.bottom} onTab={(t) => { play('tap'); setTab(t); }} onUp={upgrade} onPlace={() => { const n = buyPlace(purse.current); if (n) moved(n); }} onLife={() => { play('tap'); setPanel('life'); }} onTry={(l) => { play('tap'); setTried(l); world.dress(l, purse.current.bell); world.nod(); }} onTake={takeLook} onPack={takePack} />
       </>}
+      {panel === 'badges' && <Badges rows={rowsOf(save)} bottom={inset.bottom} onTake={take} onClose={() => { play('tap'); setPanel(null); }} />}
       {panel === 'tasks' && <Tasks save={save} day={today} onNudge={() => answer(save.nudge !== 'on')} onClose={() => { play('tap'); setPanel(null); }} />}
       {panel === 'stickers' && <Stickers save={save} top={inset.top} bottom={inset.bottom} onClose={() => { play('tap'); setPanel(null); }} />}
       {panel === 'life' && <LifeBox save={save} onPick={(t) => { keep(rebirth(purse.current, t)); goHome(); cheer(150); play('meow'); }} onNo={() => { play('tap'); setPanel(null); world.go(g.current.phase === 'home' ? 'home' : 'cat', 0); }} />}
