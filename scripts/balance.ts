@@ -1,7 +1,8 @@
 // Plays whole games with an average player and prints how long each place takes. Usage: node scripts/balance.ts [games]
 import { PLACES, seeded, thingOf } from '../src/data.ts';
 import { billFor, nearest, offers } from '../src/economy.ts';
-import { newFall, playFall } from '../src/fall.ts';
+import { eventFor } from '../src/events.ts';
+import { knockOf, newFall, playFall } from '../src/fall.ts';
 import { makeLayout } from '../src/layout.ts';
 import { bank, buyPlace, buyUp, endRound, helpOf, newSave, setupOf } from '../src/save.ts';
 
@@ -16,9 +17,9 @@ for (let g = 0; g < GAMES; g++) {
   while (guard++ < 2000) {
     let clean = false, sum = 0;
     for (let t = 0; t < 3; t++) {
-      const thing = thingOf(s.place, t), l = makeLayout(s.place, Math.floor(rand() * 1e9), null, thing.floats);
-      const f = playFall(newFall(l, t, { tail: s.levels.tail, help: helpOf(s) }), rand, OFF, 6);
-      const k = { flick: rand() < FLICK, chain: f.chain, smashed: f.smashed, landing: f.landing };
+      const thing = thingOf(s.place, t), l = makeLayout(s.place, Math.floor(rand() * 1e9), null, thing.floats, thing.lag, eventFor(rand, s.knocks));
+      const f = playFall(newFall(l, t, { tail: s.levels.tail, help: helpOf(s) }), rand, OFF, 6, rand() < 0.5 ? 0 : 1);
+      const k = knockOf(f, rand() < FLICK);
       const p = bank(s, t, k, billFor(s.place, thing, k)), st = stats[s.place];
       st.n++; st.smash += f.smashed; st.land[f.landing]++;
       taskCoins += p.tasks.reduce((n, x) => n + x.pay, 0); coins += p.coins; sum += p.coins;
@@ -45,5 +46,5 @@ for (let g = 0; g < GAMES; g++) {
   droughts.push(worst);
 }
 const mid = (a: number[], q = 0.5) => [...a].sort((x, y) => x - y)[Math.floor(a.length * q)] ?? NaN;
-PLACES.forEach((p, i) => { const st = stats[i]; console.log(p.name.padEnd(8), i ? `reached at ${mid(at[i]).toFixed(1)} min (${mid(at[i], 0.1).toFixed(1)}-${mid(at[i], 0.9).toFixed(1)})` : 'start', ` round pays ${mid(pays[i])}`, ` smashed ${(st.smash / st.n).toFixed(1)}/8`, ` landings ${st.land.map((n) => `${Math.round((100 * n) / st.n)}%`).join(' ')}`); });
+PLACES.forEach((p, i) => { const st = stats[i]; console.log(p.name.padEnd(8), i ? `reached at ${mid(at[i]).toFixed(1)} min (${mid(at[i], 0.1).toFixed(1)}-${mid(at[i], 0.9).toFixed(1)})` : 'start', ` round pays ${mid(pays[i])}`, ` smashed ${(st.smash / st.n).toFixed(1)}/${p.smashes}`, ` landings ${st.land.map((n) => `${Math.round((100 * n) / st.n)}%`).join(' ')}`); });
 console.log(`rounds with nothing to buy in a row: usual ${mid(droughts)}, worst ${Math.max(...droughts)}; first round buys something: ${firstBuy}/${GAMES}; tasks bring ${Math.round((100 * taskCoins) / (taskCoins + coins))}% of coins`);

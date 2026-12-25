@@ -12,7 +12,8 @@ import { LifeBox, SHOP_H, SaleBox, ShopSheet, type Sale } from './src/Shop';
 import { dayOf, dropOf, medalOf, scoreOf, shareText, totalOf, visit, type Score } from './src/daily';
 import { LAST, PLACES, short, thingOf } from './src/data';
 import { billFor, chainOf, nearest, noLevels, roundPay, upOf, type Offer } from './src/economy';
-import { STEP, isPerfect, mostOf, newFall, steer, stepFall, windOn, type Fall, type Happening, type Knock } from './src/fall';
+import { COIN, EVENTS, GOLD, PRIZES, eventFor } from './src/events';
+import { STEP, isPerfect, knockOf, mostOf, newFall, steer, stepFall, windOn, type Fall, type Happening, type Knock } from './src/fall';
 import { makeLayout, windAt, type Layout } from './src/layout';
 import { LOOKS, PACK, lookOf, type Look } from './src/looks';
 import { grant, lookFor, skuOf } from './src/store';
@@ -45,10 +46,10 @@ type Done = { thing: number; knock: Knock; coins: number; bill: number; first: b
 type End = { coins: number; bill: number; best: Done; place: number; record: boolean };
 type Game = {
   phase: Phase; place: number; thing: number; day: number | null; push: Push | null; fall: Fall | null; layout: Layout | null; done: Done[];
-  owed: number; freeze: number; slow: number; paused: boolean; wind: number; clock: number; landedAt: number;
+  owed: number; freeze: number; slow: number; paused: boolean; wind: number; called: number; clock: number; landedAt: number;
   hand: { x: number; y: number; at: number; speed: number; fresh: boolean }; timers: { left: number; run: () => void }[];
 };
-const newGame = (): Game => ({ phase: 'load', place: 0, thing: 0, day: null, push: null, fall: null, layout: null, done: [], owed: 0, freeze: 0, slow: 0, paused: false, wind: 0, clock: 0, landedAt: 0, hand: { x: 0, y: 0, at: 0, speed: 0, fresh: false }, timers: [] });
+const newGame = (): Game => ({ phase: 'load', place: 0, thing: 0, day: null, push: null, fall: null, layout: null, done: [], owed: 0, freeze: 0, slow: 0, paused: false, wind: 0, called: 0, clock: 0, landedAt: 0, hand: { x: 0, y: 0, at: 0, speed: 0, fresh: false }, timers: [] });
 
 export default function App() {
   useFonts(WEB_FONTS);
@@ -110,7 +111,7 @@ function Play() {
   const ready = (thing: number) => {
     const now = g.current, s = purse.current, own = now.day === null, twist = own ? s.twist : null, day = now.day;
     now.thing = thing; now.fall = null; now.push = newPush(own ? helpOf(s) : 0);
-    now.layout = day === null ? makeLayout(now.place, Math.floor(Math.random() * 1e9), twist, thingOf(now.place, thing).floats) : dropOf(day).layout;
+    now.layout = day === null ? makeLayout(now.place, Math.floor(Math.random() * 1e9), twist, thingOf(now.place, thing).floats, thingOf(now.place, thing).lag, eventFor(Math.random, s.knocks)) : dropOf(day).layout;
     const probe = newFall(now.layout, thing, { twist, tail: own ? s.levels.tail : 0, help: own ? helpOf(s) : 0 });
     world.setPlace(now.place, twist === 'night'); world.setThing(thing, twist === 'giant'); world.setLayout(now.layout, probe.ring, !!probe.thing.paints);
     world.go('shelf', 0); now.hand.fresh = false;
@@ -126,7 +127,7 @@ function Play() {
   const letGo = () => {
     const now = g.current, p = now.push!, s = purse.current, own = now.day === null;
     const f = newFall(now.layout!, now.thing, { start: world.swing, twist: own ? s.twist : null, tail: own ? s.levels.tail : 0, help: own ? helpOf(s) : 0 });
-    now.fall = f; now.owed = 0; now.wind = 0;
+    now.fall = f; now.owed = 0; now.wind = 0; now.called = 0;
     // The one official try counts from here, so closing the app halfway does not buy a second one.
     if (now.day !== null) keep({ ...s, daily: { day: now.day, score: { ...scoreOf(p, f), smashed: 0, landing: 0 } } });
     world.go('fall', 0.5); go('fall');
@@ -135,7 +136,7 @@ function Play() {
   };
 
   const landed = (f: Fall) => {
-    const now = g.current, s = purse.current, knock: Knock = { flick: now.push!.done === 'perfect', chain: f.chain, smashed: f.smashed, landing: f.landing };
+    const now = g.current, s = purse.current, knock = knockOf(f, now.push!.done === 'perfect');
     const bill = billFor(now.place, f.thing, knock), perfect = isPerfect(knock);
     let done: Done = { thing: now.thing, knock, coins: 0, bill, first: false };
     if (now.day === null) {
@@ -169,13 +170,17 @@ function Play() {
 
   const tell = (e: Happening, f: Fall) => {
     world.happen(e, f);
-    const s = purse.current, own = g.current.day === null, bonus = own ? chainOf(s.levels) : 0.1;
+    const s = purse.current, own = g.current.day === null, bonus = chainOf(own ? s.levels : noLevels());
     if (e.is === 'smash' || e.is === 'soft') {
       hud.current?.chain(e.chain, mostOf(f), bonus);
       world.where(spot);
-      if (e.is === 'smash') { playSmash(e.chain); buzz('light'); g.current.freeze = 0.032; pops.current?.show(spot.x * width + 34, spot.y * height - 46, `+${Math.round(bonus * 100)}%`, ['#FFFFFF', SUN, '#FFA63D', '#FF9ACB'][Math.min(3, e.chain >> 1)], 21 + e.chain * 1.4); }
+      if (e.is === 'smash') { playSmash(e.chain); buzz('light'); g.current.freeze = 0.032; pops.current?.show(spot.x * width + 34, spot.y * height - 46, `+${Math.round(bonus * 100)}%`, ['#FFFFFF', SUN, '#FFA63D', '#FF9ACB'][Math.min(3, e.chain >> 1)], 21 + Math.min(9, e.chain) * 1.4); }
       else { play('soft'); buzz('light'); if (!f.thing.tough) pops.current?.show(spot.x * width, spot.y * height - 40, 'OOF', '#C9E4FF', 22); }
-    } else if (e.is === 'burst') { play('burst'); buzz('heavy'); g.current.freeze = 0.09; }
+    } else if (e.is === 'coin') { play('tap', 0.5); buzz('light'); if (f.coins % 5 === 0) { world.where(spot); pops.current?.show(spot.x * width, spot.y * height - 46, `${f.coins} COINS!`, SUN, 24); } }
+    else if (e.is === 'turn') { hud.current?.chain(e.chain, mostOf(f), bonus); play('perfect', 0.8); buzz('good'); g.current.freeze = 0.05; pops.current?.show(width / 2, height * 0.3, 'SHARP TURN! +10%', SUN, 28); }
+    else if (e.is === 'near') { play('gust', 0.9); buzz('light'); pops.current?.show(width / 2, height * 0.3, 'SO CLOSE!', '#fff', 24); }
+    else if (e.is === 'bonk') { hud.current?.chain(e.chain, mostOf(f), bonus); play('soft'); buzz('heavy'); g.current.freeze = 0.06; pops.current?.show(width / 2, height * 0.3, f.thing.tough ? 'SMASHED THROUGH!' : 'BONK!', '#FF9ACB', 30); }
+    else if (e.is === 'burst') { play('burst'); buzz('heavy'); g.current.freeze = 0.09; }
     else if (e.is === 'hop') { play('hop'); buzz('heavy'); world.where(spot); pops.current?.show(width / 2, height * 0.32, 'ONE MORE BOUNCE!', SUN, 24); }
     else landed(f);
   };
@@ -197,6 +202,9 @@ function Play() {
       now.owed += dt * (purse.current.knocks === 0 && f.u < 0.24 ? 0.45 : 1);
       while (now.owed >= STEP && !f.over) { stepFall(f); now.owed -= STEP; if (f.news.length) { for (const e of f.news) tell(e, f); f.news.length = 0; } }
       const wind = f.over || f.hop >= 0 || f.thing.windproof ? 0 : Math.sign(windOn(f) || windAt(f.layout, f.u + 0.45 / f.layout.seconds));
+      // The call comes a moment before the first hole, while there is still time to get ready.
+      const w = f.layout.walls, k = w.findIndex((it, i) => i >= now.called && it.sharp);
+      if (k > 0 && f.u > w[k - 1].u - 0.14 / f.layout.seconds) { now.called = k + 1; play('gust', 0.8); hud.current?.turn(Math.sign(w[k].x)); }
       if (wind !== now.wind) { now.wind = wind; hud.current?.wind(wind); if (wind) play('gust', 0.7); }
     }
     world.frame(dt, now.push, now.fall, now.phase === 'fall' ? now.owed : 0);
@@ -277,7 +285,7 @@ function Play() {
   const answer = async (yes: boolean) => { play('tap'); const on = yes && await askNudges().catch(() => false), s: Save = { ...purse.current, nudge: on ? 'on' : 'off' }; keep(s); remind(s); };
   const travel = (by: number) => { const s = purse.current, to = s.place + by; if (to < 0) return; if (to >= s.places) { openShop(); return; } play('tap'); const n = { ...s, place: to }; keep(n); scenery(n); world.go('home', 0); };
 
-  const place = PLACES[phase === 'home' || phase === 'load' ? save.place : g.current.place], thing = thingOf(g.current.place, g.current.thing), fresh = save.knocks < 3;
+  const place = PLACES[phase === 'home' || phase === 'load' ? save.place : g.current.place], thing = thingOf(g.current.place, g.current.thing), fresh = save.knocks < 3, event = g.current.layout?.event ?? null, special = event && EVENTS[event];
   const offer = phase === 'result' ? nearest(save.coins, save.places, setupOf(save)) : null, reborn = canRebirth(save), pad = inset.bottom + 14;
   const offerName = offer ? (offer.is === 'up' ? `${upOf(offer.up).name} ${save.levels[offer.up] + 1}` : PLACES[offer.place].name) : '', offerColor = offer ? (offer.is === 'up' ? upOf(offer.up).color : PLACES[offer.place].color) : AQUA;
   const purseBox = <View accessible accessibilityLabel={`${short(save.coins)} coins`} style={s.purse}><Coin size={26} /><Text style={s.purseText}>{short(save.coins)}</Text></View>;
@@ -296,7 +304,8 @@ function Play() {
           <View pointerEvents="none" style={[s.name, { top: inset.top + 66 }]}>
             <Outlined text={thing.name.toUpperCase()} thick={3} edge={place.dark} style={{ ...font, fontSize: 34, lineHeight: 42, color: '#fff', textAlign: 'center' }} />
             <View style={[s.where, { backgroundColor: place.dark }]}><Text style={s.whereText}>{`${place.name}  •  ${place.height}`}</Text></View>
-            {(thing.note || g.current.thing === 0) && !(fresh && g.current.thing === 0) && <Text style={[s.note, { backgroundColor: SUN }]}>{thing.note ?? place.hint}</Text>}
+            {special && <Text style={[s.note, { backgroundColor: special.color, color: '#fff' }]}>{`${special.name}: ${special.what}`}</Text>}
+            {!special && (thing.note || g.current.thing === 0) && !(fresh && g.current.thing === 0) && <Text style={[s.note, { backgroundColor: SUN }]}>{thing.note ?? place.hint}</Text>}
           </View>
           <View pointerEvents="none" style={[s.low, { bottom: pad + 14 }]}>
             {teeter ? <PopIn key={teeter} style={{ alignItems: 'center', gap: 16 }}><Outlined text="FLICK ON GREEN!" thick={3} edge={INK} style={{ ...font, fontSize: 31, lineHeight: 38, color: SUN }} /><Gauge width={Math.min(360, width - 32)} help={g.current.day === null ? helpOf(save) : 0} /></PopIn>
@@ -305,7 +314,7 @@ function Play() {
           {!touched && <Ghost height={height} many={fresh} />}
         </>
       )}
-      {phase === 'fall' && <Hud ref={hud} top={inset.top + 10} />}
+      {phase === 'fall' && <Hud ref={hud} top={inset.top + 10} most={g.current.layout?.count ?? 12} tags={event === 'goals' ? g.current.layout!.goals.map((a) => ({ text: PRIZES[a.prize!].name, color: PRIZES[a.prize!].color, left: a.x < 0 })) : []} label={event && event !== 'goals' ? { text: EVENTS[event].name.toUpperCase(), color: EVENTS[event].color } : undefined} />}
       {phase === 'fall' && save.knocks === 0 && <SteerHint width={width} bottom={pad + 26} />}
       <Pops ref={pops} />
       {phase === 'land' && last && <Landing done={last} place={g.current.place} daily={g.current.day !== null} width={width} top={inset.top + 26} bottom={pad} twist={save.twist === 'tiny'} />}
@@ -386,7 +395,7 @@ function SteerHint({ width, bottom }: { width: number; bottom: number }) {
 const WORDS = [{ text: 'OFF TARGET', color: '#FFFFFF', edge: INK }, { text: 'CLEAN HIT!', color: SUN, edge: CORAL }, { text: 'BULLSEYE!', color: SUN, edge: PINK }];
 function Landing({ done, place, daily, width, top, bottom, twist }: { done: Done; place: number; daily: boolean; width: number; top: number; bottom: number; twist: boolean }) {
   const { knock } = done, perfect = isPerfect(knock), w = perfect ? { text: 'PURRFECT!', color: SUN, edge: '#8B3DFF' } : WORDS[knock.landing];
-  const parts = [done.first ? 'first smash x2' : '', knock.flick ? 'flick x1.5' : '', knock.landing ? `landing x${[1, 1.5, 2][knock.landing] * (twist && !daily ? 2 : 1)}` : ''].filter(Boolean).join('  •  ');
+  const parts = [done.first ? 'first smash x2' : '', knock.flick ? 'flick x1.5' : '', knock.turns ? `${knock.turns} sharp ${knock.turns === 1 ? 'turn' : 'turns'} +${knock.turns * 10}%` : '', knock.gold ? `gold +${Math.round(knock.gold * GOLD * 100)}%` : '', knock.coins ? `${knock.coins} coins +${Math.round(knock.coins * COIN * 100)}%` : '', knock.prize ? `prize: ${PRIZES[knock.prize].name.toLowerCase()}` : '', knock.landing ? `landing x${[1, 1.5, 2][knock.landing] * (twist && !daily ? 2 : 1)}` : ''].filter(Boolean).join('  •  ');
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <PopIn style={[s.name, { top }]} tilt={knock.landing ? -4 : 0}><Outlined text={w.text} thick={knock.landing ? 5 : 3} edge={w.edge} style={{ ...font, fontSize: knock.landing ? 54 : 36, lineHeight: knock.landing ? 64 : 44, color: w.color, textAlign: 'center' }} /></PopIn>

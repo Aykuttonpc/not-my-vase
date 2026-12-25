@@ -6,7 +6,7 @@ export const TWISTS: { id: Twist; name: string; what: string; color: string }[] 
   { id: 'night', name: 'Lights Out', what: 'Dark places, glowing breakables', color: '#2B3BD9' },
   { id: 'giant', name: 'Giant Stuff', what: 'Huge things, easy smashes', color: '#FF7A1A' },
   { id: 'mirror', name: 'Mirror Paws', what: 'Left is right. Pays 40% more', color: '#FF3E9A' },
-  { id: 'double', name: 'Double Trouble', what: 'Twice as much to smash', color: '#FF4F3A' },
+  { id: 'double', name: 'Double Trouble', what: 'A lot more to smash', color: '#FF4F3A' },
   { id: 'ice', name: 'On Ice', what: 'Slippery steering. Pays 25% more', color: '#00A9D6' },
   { id: 'storm', name: 'Storm', what: 'Wind everywhere. Pays 25% more', color: '#2E7D9A' },
   { id: 'tiny', name: 'Tiny Target', what: 'Small target, landings pay double', color: '#12A150' },

@@ -137,20 +137,25 @@ export function Gauge({ width, help }: { width: number; help: number }) {
   );
 }
 
-export type HudRef = { chain: (n: number, most: number, bonus: number) => void; wind: (dir: number) => void };
+export type HudRef = { chain: (n: number, most: number, bonus: number) => void; wind: (dir: number) => void; turn: (dir: number) => void };
+export type Tag = { text: string; color: string; left: boolean };
 /** The only thing on the screen that changes during a fall; it lives apart so nothing else redraws. */
-export const Hud = forwardRef<HudRef, { top: number }>(({ top }, ref) => {
-  const [s, set] = useState({ n: 0, most: 8, bonus: 0.1, dir: 0 }), a = useRef(new Animated.Value(1)).current;
+export const Hud = forwardRef<HudRef, { top: number; most: number; tags: Tag[]; label?: { text: string; color: string } }>(({ top, most, tags, label }, ref) => {
+  const [s, set] = useState({ n: 0, most, bonus: 0.1, dir: 0, way: 0 }), a = useRef(new Animated.Value(1)).current, b = useRef(new Animated.Value(1)).current;
   useImperativeHandle(ref, () => ({
     chain(n, most, bonus) { set((o) => ({ ...o, n, most, bonus })); a.setValue(1.35); Animated.spring(a, { toValue: 1, speed: 22, bounciness: 14, useNativeDriver: NATIVE }).start(); },
     wind(dir) { set((o) => ({ ...o, dir })); },
-  }), [a]);
+    turn(way) { set((o) => ({ ...o, way })); b.setValue(0); Animated.timing(b, { toValue: 1, duration: 620, easing: Easing.out(Easing.quad), useNativeDriver: NATIVE }).start(); },
+  }), [a, b]);
   const hot = s.n >= 6 ? PINK : s.n >= 3 ? '#FF7A1A' : COBALT;
   return (
     <View pointerEvents="none" style={[u.hud, { top }]}>
       <Animated.View style={{ transform: [{ scale: a }] }}><Outlined text={`x${(1 + s.n * s.bonus).toFixed(s.bonus * 10 === 1 ? 1 : 2)}`} thick={3} edge={hot} style={{ ...font, fontSize: 42, lineHeight: 50, color: '#fff', textAlign: 'center' }} /></Animated.View>
-      <View style={u.pips}>{Array.from({ length: s.most }, (_, i) => <View key={i} style={[u.pip, s.most > 8 && { width: 12 }, i < s.n && { backgroundColor: hot, borderColor: '#fff' }]} />)}</View>
+      <View style={u.pips}>{Array.from({ length: s.most }, (_, i) => <View key={i} style={[u.pip, s.most > 8 && { width: Math.min(12, 200 / s.most) }, s.most > 20 && { borderWidth: 1 }, i < s.n && { backgroundColor: hot, borderColor: '#fff' }]} />)}</View>
+      {label && <Text style={[u.tag, { alignSelf: 'center', backgroundColor: label.color }]}>{label.text}</Text>}
+      {tags.length > 0 && <View style={u.tags}>{[...tags].sort((a) => (a.left ? -1 : 1)).map((g) => <View key={g.text} style={[u.prize, { backgroundColor: g.color }]}>{g.left && <Arrow left size={22} />}<Text style={u.prizeText}>{g.text}</Text>{!g.left && <Arrow size={22} />}</View>)}</View>}
       {s.dir !== 0 && <View style={[u.wind, { alignSelf: s.dir < 0 ? 'flex-start' : 'flex-end' }]}>{s.dir < 0 && <Arrow left size={26} />}<Flag dir={s.dir} /><Text style={u.windText}>WIND</Text>{s.dir > 0 && <Arrow size={26} />}</View>}
+      {s.way !== 0 && <Animated.View style={[u.turn, { opacity: b.interpolate({ inputRange: [0, 0.75, 1], outputRange: [1, 1, 0] }), transform: [{ translateX: b.interpolate({ inputRange: [0, 1], outputRange: [s.way * -46, s.way * 46] }) }] }]}>{[0, 1, 2].map((i) => <Arrow key={i} left={s.way < 0} size={54} />)}</Animated.View>}
     </View>
   );
 });
@@ -183,6 +188,10 @@ export const Pops = forwardRef<PopsRef>((_, ref) => {
 });
 
 const u = StyleSheet.create({
+  tags: { flexDirection: 'row', justifyContent: 'space-between', alignSelf: 'stretch', marginTop: 8 },
+  prize: { flexDirection: 'row', alignItems: 'center', gap: 5, height: 38, borderRadius: 14, borderWidth: 3, borderColor: '#fff', paddingHorizontal: 9 },
+  prizeText: { ...font, color: '#fff', fontSize: 16 },
+  tag: { ...font, color: '#fff', fontSize: 15, borderRadius: 13, overflow: 'hidden', paddingHorizontal: 12, paddingVertical: 5, marginTop: 8 },
   btn: { height: 64, borderRadius: 22, borderBottomWidth: 7, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, paddingHorizontal: 16 },
   small: { height: 48, borderRadius: 17, borderBottomWidth: 5, paddingHorizontal: 10 },
   btnText: { ...font, color: '#fff', fontSize: 26, flexShrink: 1 },
@@ -202,6 +211,7 @@ const u = StyleSheet.create({
   pip: { width: 20, height: 12, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.45)', borderWidth: 2, borderColor: 'rgba(255,255,255,0.6)' },
   wind: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: CORAL, borderRadius: 20, height: 52, paddingHorizontal: 12, marginTop: 8 },
   windText: { ...font, color: '#fff', fontSize: 18 },
+  turn: { flexDirection: 'row', backgroundColor: PINK, borderRadius: 30, borderWidth: 4, borderColor: '#fff', paddingHorizontal: 14, marginTop: 10 },
   pop: { position: 'absolute', width: 220, alignItems: 'center' },
   popText: { ...font, textShadowColor: INK, textShadowRadius: 3, textShadowOffset: { width: 0, height: 0 } },
 });

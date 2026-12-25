@@ -13,13 +13,14 @@ export function dropOf(day: number) {
   const round = Math.floor(day / ALL.length), rand = seeded(round * 977 + 31), list = [...ALL];
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [list[i], list[j]] = [list[j], list[i]]; }
   const { place, thing } = list[((day % ALL.length) + ALL.length) % ALL.length];
-  return { place, thing, layout: makeLayout(place, day * 131 + 17, null, thingOf(place, thing).floats) };
+  return { place, thing, layout: makeLayout(place, day * 131 + 17, null, thingOf(place, thing).floats, thingOf(place, thing).lag) };
 }
 export type Score = { flick: number; smashed: number; landing: number };
 export const totalOf = (s: Score) => s.flick + s.smashed * 50 + s.landing;
 export const scoreOf = (p: Push, f: Fall): Score => ({
   flick: Math.round(200 * (p.done === 'perfect' ? 1 - (0.25 * p.off) / Math.max(0.01, p.half / 0.62) : 0.7 * (1 - p.off))),
-  smashed: Math.min(8, f.smashed),
+  // Eighths, so the longest fall and the shortest are worth the same.
+  smashed: Math.floor((8 * f.smashed) / f.layout.count),
   landing: Math.round(400 * (f.landing === 2 ? 1 - 0.1 * (f.miss / f.bull) : f.landing === 1 ? 0.9 - 0.4 * ((f.miss - f.bull) / (f.ring - f.bull)) : Math.max(0, 0.45 * (1 - (f.miss - f.ring) / 2)))),
 });
 export type Medal = 'none' | 'bronze' | 'silver' | 'gold' | 'purrfect';

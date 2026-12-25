@@ -9,22 +9,22 @@ type Rule = { n: number; text: (n: number, place: string) => string; add: (k: Kn
 export const TASKS: Record<Slot, Rule[]> = {
   easy: [
     { n: 9, text: (n) => `Knock ${n} things off`, add: () => 1 },
-    { n: 40, text: (n) => `Smash ${n} breakables`, add: (k) => k.smashed },
+    { n: 70, text: (n) => `Smash ${n} breakables`, add: (k) => k.smashed },
     { n: 6, text: (n) => `Land ${n} things on target`, add: (k) => (k.landing ? 1 : 0) },
     { n: 15, text: (n) => `Knock ${n} things off`, add: () => 1 },
-    { n: 60, text: (n) => `Smash ${n} breakables`, add: (k) => k.smashed },
+    { n: 110, text: (n) => `Smash ${n} breakables`, add: (k) => k.smashed },
   ],
   skill: [
     { n: 5, text: (n) => `Do ${n} perfect flicks`, add: (k) => (k.flick ? 1 : 0) },
     { n: 5, text: (n) => `Hit ${n} bullseyes`, add: (k) => (k.landing === 2 ? 1 : 0) },
-    { n: 4, text: (n) => `Smash 7 in one fall, ${n} times`, add: (k) => (k.smashed >= 7 ? 1 : 0) },
+    { n: 4, text: (n) => `Smash 10 in one fall, ${n} times`, add: (k) => (k.smashed >= 10 ? 1 : 0) },
     { n: 8, text: (n) => `Do ${n} perfect flicks`, add: (k) => (k.flick ? 1 : 0) },
     { n: 2, text: (n) => `Perfect flick + bullseye, ${n} times`, add: (k) => (k.flick && k.landing === 2 ? 1 : 0) },
     { n: 10, text: (n) => `Land ${n} things on target`, add: (k) => (k.landing ? 1 : 0) },
   ],
   place: [
     { n: 8, text: (n, p) => `${p}: land ${n} on target`, add: (k) => (k.landing ? 1 : 0) },
-    { n: 60, text: (n, p) => `${p}: smash ${n} breakables`, add: (k) => k.smashed },
+    { n: 100, text: (n, p) => `${p}: smash ${n} breakables`, add: (k) => k.smashed },
     { n: 6, text: (n, p) => `${p}: do ${n} perfect flicks`, add: (k) => (k.flick ? 1 : 0) },
     { n: 5, text: (n, p) => `${p}: hit ${n} bullseyes`, add: (k) => (k.landing === 2 ? 1 : 0) },
   ],

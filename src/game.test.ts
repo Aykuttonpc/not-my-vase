@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PLACES, seeded, short, thingOf } from './data.ts';
-import { BODY, HALF, lineAt, makeLayout, windAt, secondsOf } from './layout.ts';
-import { newFall, playFall, steer, stepFall, type Knock } from './fall.ts';
+import { EVENTS, PRIZES, eventFor, type Event } from './events.ts';
+import { BODY, HALF, goalAt, lineAt, makeLayout, windAt } from './layout.ts';
+import { knockOf, newFall, playFall, steer, stepFall, type Knock } from './fall.ts';
 import { flick, needle, newPush, slide, SWEET, TEETER, tick } from './push.ts';
 import { coinsFor, costOf, nearest, noLevels, offers, billFor } from './economy.ts';
 import { dayOf, dropOf, isPaused, medalOf, scoreOf, shareText, totalOf, visit } from './daily.ts';
@@ -12,6 +13,7 @@ import { bank, buyLook, buyPlace, buyUp, canRebirth, dailyDone, endRound, helpOf
 import { offerFor, TWISTS, type Twist } from './twists.ts';
 
 const good: Knock = { flick: true, chain: 8, smashed: 8, landing: 2 }, poor: Knock = { flick: false, chain: 0, smashed: 0, landing: 0 };
+const KINDS = [null, ...Object.keys(EVENTS)] as (Event | null)[];
 const setup = (life = 1) => ({ levels: noLevels(), life, twist: null });
 
 test('the same seed always lays out the same fall', () => {
@@ -20,20 +22,20 @@ test('the same seed always lays out the same fall', () => {
 });
 test('every layout has a line that fits the width, the pace and the soft things', () => {
   for (let place = 0; place < PLACES.length; place++) for (const twist of [null, ...TWISTS.map((t) => t.id)] as (Twist | null)[]) for (let seed = 0; seed < 150; seed++) {
-    const l = makeLayout(place, seed, twist), T = secondsOf(place, twist), where = `${PLACES[place].name} ${twist} ${seed}`;
-    assert.equal(l.items.filter((i) => i.is === 'smash').length, twist === 'double' ? 14 : 8, where);
+    const l = makeLayout(place, seed, twist, false, 0.05, KINDS[seed % 5]), T = l.seconds, where = `${PLACES[place].name} ${twist} ${seed}`;
+    assert.equal(l.items.filter((i) => i.is === 'smash').length, l.count, where);
     for (let i = 1; i < l.line.length; i++) {
       const a = l.line[i - 1], b = l.line[i];
       assert.ok(Math.abs(b.x) <= HALF - 0.3, where);
-      assert.ok(Math.abs(b.x - a.x) / ((b.u - a.u) * T) < 5.5, `too steep: ${where}`);
+      assert.ok(Math.abs(b.x - a.x) / ((b.u - a.u) * T) < (l.walls.some((w) => w.sharp && w.u === b.u) ? 7.8 : 5.6), `too steep: ${where}`);
     }
     for (const s of l.items) if (s.is === 'soft') assert.ok(Math.abs(s.x - lineAt(l.line, s.u)) > s.half + (twist === 'giant' ? 0.82 : BODY), `soft on the line: ${where}`);
   }
 });
 test('a steady hand can take everything and hit the middle, with every thing in every place', () => {
   for (let place = 0; place < PLACES.length; place++) for (let t = 0; t < 3; t++) for (let seed = 0; seed < 25; seed++) {
-    const f = playFall(newFall(makeLayout(place, seed, null, thingOf(place, t).floats), t), () => 0.5, 0, 12);
-    assert.ok(f.over && f.smashed === 8 && f.landing === 2, `${PLACES[place].name} ${thingOf(place, t).name} ${seed}: ${f.smashed} ${f.landing}`);
+    const event = KINDS[seed % 5], want = event === 'goals' ? (seed >> 3) % 2 : 0, f = playFall(newFall(makeLayout(place, seed, null, thingOf(place, t).floats, thingOf(place, t).lag, event), t), () => 0.5, 0, 12, want);
+    assert.ok(f.over && f.smashed === f.layout.count && f.landing === 2 && f.hit === want && f.turns === f.layout.walls.filter((w) => w.sharp).length, `${PLACES[place].name} ${thingOf(place, t).name} ${seed} ${event}: ${f.smashed}/${f.layout.count} ${f.landing} ${f.turns}`);
   }
 });
 test('steering decides the outcome: hands off does far worse', () => {
@@ -44,13 +46,47 @@ test('steering decides the outcome: hands off does far worse', () => {
   }
   assert.ok(still < steered * 0.55, `${still} against ${steered}`);
 });
+test('every fall has a sharp turn, later places have more, and each one crosses the middle', () => {
+  const turns = (place: number, seed: number) => makeLayout(place, seed).walls.filter((w) => w.sharp).length;
+  for (let place = 0; place < PLACES.length; place++) for (let seed = 0; seed < 100; seed++) {
+    const { walls, items } = makeLayout(place, seed);
+    assert.ok(turns(place, seed) >= 1 && turns(place, seed) >= turns(0, seed));
+    walls.forEach((w, i) => {
+      if (w.sharp) assert.ok(walls[i - 1].x * w.x < 0 && Math.abs(walls[i - 1].x - w.x) >= 3.6);
+      assert.ok(items.some((s) => s.is === 'smash' && s.u === w.u && s.x === w.x), 'something to smash waits in the hole');
+    });
+  }
+  assert.equal(turns(0, 1), 2); assert.equal(turns(7, 1), 6);
+});
+test('falls get longer from place to place', () => {
+  PLACES.forEach((p, i) => { assert.ok(p.seconds >= 5); if (i) assert.ok(p.seconds > PLACES[i - 1].seconds && p.smashes >= PLACES[i - 1].smashes); });
+});
+test('surprises wait for the second round, start with two targets and then come now and then', () => {
+  assert.equal(eventFor(() => 0, 3), null); assert.equal(eventFor(() => 0.99, 4), 'goals');
+  const rand = seeded(5), seen: Record<string, number> = {}; for (let i = 0; i < 4000; i++) { const e = eventFor(rand, 9) ?? 'none'; seen[e] = (seen[e] ?? 0) + 1; }
+  assert.equal(Object.keys(seen).length, 5); assert.ok(seen.none > 2000 && seen.none < 2700);
+});
+test('two targets always carry two different prizes, far enough apart to choose', () => {
+  for (let place = 0; place < 8; place++) for (let seed = 0; seed < 100; seed++) { const [a, b] = makeLayout(place, seed, null, false, 0.05, 'goals').goals; assert.ok(a.prize !== b.prize && a.x * b.x < 0 && Math.abs(a.x - b.x) > 1.1 * (PRIZES[a.prize!].size + PRIZES[b.prize!].size) + 0.5); }
+});
+test('the prize is paid only for a landing on its own target', () => {
+  const v = thingOf(3, 0), k: Knock = { ...good, landing: 2 }, pay = (prize: Knock['prize']) => coinsFor(v, { ...k, prize }, setup(), false), none = pay(null);
+  assert.ok(Math.abs(pay('x3') - none * 3) <= 2 && Math.abs(pay('x2') - none * 2) <= 1); assert.ok(pay('chain') > none && pay('bag') > none);
+  const f = newFall(makeLayout(2, 6, null, false, 0.05, 'goals'), 0); f.u = 0.9999; f.next = 999; f.wall = 99; f.x = f.goal = goalAt(f.layout, 1, 0); while (!f.over) stepFall(f);
+  assert.equal(knockOf(f, false).prize, f.layout.goals[1].prize); assert.equal(knockOf({ ...f, landing: 0 }, false).prize, null);
+});
+test('missing the hole costs a step of the chain, making the turn earns one', () => {
+  const at = (off: number, thing = 0) => { const l = makeLayout(4, 3), i = l.walls.findIndex((w) => w.sharp), w = l.walls[i], f = newFall(l, thing); f.clean = true; f.chain = 3; f.wall = i; f.next = l.items.length; f.u = w.u - 0.0001; f.x = f.goal = w.x - Math.sign(w.x) * off; stepFall(f); return [f.chain, f.turns]; };
+  assert.deepEqual(at(0), [4, 1]); assert.deepEqual(at(2), [2, 0]); assert.deepEqual(at(2, 2), [3, 0]);
+  assert.ok(coinsFor(thingOf(7, 0), { ...good, turns: 3 }, setup(), false) > coinsFor(thingOf(7, 0), good, setup(), false) * 1.29);
+});
 test('mirror turns the finger around, wind pushes light things only', () => {
-  const l = makeLayout(3, 5), m = newFall(l, 0, { twist: 'mirror' }); steer(m, 1); assert.equal(m.goal, -1);
+  const l = { ...makeLayout(3, 5), walls: [] }, m = newFall(l, 0, { twist: 'mirror' }); steer(m, 1); assert.equal(m.goal, -1);
   const drift = (thing: number) => { const f = newFall(l, thing); while (f.u < 0.5) stepFall(f); return Math.abs(f.x); };
   assert.ok(windAt(l, 0.25) !== 0 && drift(0) > 0.3 && drift(2) === 0);
 });
 test('soft things cost a step of the chain, except for the wrecking ball', () => {
-  const into = (thing: number) => { const l = makeLayout(4, 3), s = l.items.findIndex((i) => i.is === 'soft'), f = newFall(l, thing); f.chain = 3; f.next = s; f.u = l.items[s].u - 0.001; f.x = f.goal = l.items[s].x; while (!f.gone[s]) stepFall(f); return f.chain; };
+  const into = (thing: number) => { const l = { ...makeLayout(4, 3), walls: [] }, s = l.items.findIndex((i) => i.is === 'soft'), f = newFall(l, thing); f.chain = 3; f.next = s; f.u = l.items[s].u - 0.001; f.x = f.goal = l.items[s].x; while (!f.gone[s]) stepFall(f); return f.chain; };
   assert.equal(into(0), 2); assert.equal(into(2), 3);
 });
 test('the fireworks crate goes off at the fifth smash and takes two more', () => {
@@ -69,7 +105,7 @@ test('no push can fail: waiting too long, flicking early and flicking right all 
 test('coins follow the formula and the first smash pays double', () => {
   const v = thingOf(0, 0);
   assert.equal(coinsFor(v, poor, setup(), false), 4); assert.equal(coinsFor(v, poor, setup(), true), 8);
-  assert.equal(coinsFor(v, good, setup(), false), Math.round(4 * 1.5 * 1.8 * 2)); assert.equal(coinsFor(v, poor, setup(3), false), 16);
+  assert.equal(coinsFor(v, good, setup(), false), Math.round(4 * 1.5 * 1.64 * 2)); assert.equal(coinsFor(v, poor, setup(3), false), 16);
   assert.ok(billFor(3, thingOf(3, 2), good) > 24000);
 });
 test('even the worst first round pays for the first paw', () => {

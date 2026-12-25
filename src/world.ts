@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { makeCat } from './cat';
 import { PLACES } from './data';
+import { PRIZES, type Prize } from './events';
 import { HOP, depthAt, windOn, type Fall, type Happening } from './fall';
-import type { Layout } from './layout';
+import { HALF, goalAt, type Layout, type Wall } from './layout';
 import type { Look } from './looks';
 import { SWEET, needle, type Push } from './push';
 import { makeScenery, type Scenery } from './scenery';
@@ -10,7 +11,7 @@ import { build, crowd, glossy } from './shape';
 import { BREAKS, BREAK_BITS, MODELS, SOFTS, SOFT_BITS, cloud } from './things';
 
 export type Mode = 'home' | 'shelf' | 'fall' | 'land' | 'close' | 'cat';
-const EDGE = -1.2, REST = -2.95, HIGH = 8.3, SHARDS = 320, COINS = 72, LINES = 44, PUFFS = 26, CAT_X = -0.35, CAT_Z = -4.15;
+const EDGE = -1.2, REST = -2.95, HIGH = 8.3, SHARDS = 320, COINS = 72, WALLS = 12, BARS = 6, BAR = 0.86, LINES = 44, PUFFS = 26, CAT_X = -0.35, CAT_Z = -4.15;
 const LAY = -1.08, TAU = Math.PI * 2;
 const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
 const out = (k: number) => 1 - Math.pow(1 - k, 3);
@@ -31,10 +32,17 @@ export function makeWorld() {
   const models: THREE.BufferGeometry[] = [];
 
   const breakMat = glossy(60), softMat = glossy(10), veilMat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: 0.9 });
-  let smashers: THREE.InstancedMesh[] = [], softs: THREE.InstancedMesh[] = [];
-  const veils = crowd(build(cloud), 8, veilMat);
+  const goldMat = new THREE.MeshPhongMaterial({ color: '#FFB800', emissive: '#8A4B00', specular: '#FFF6C8', shininess: 90, flatShading: true });
+  let smashers: THREE.InstancedMesh[] = [], golden: THREE.InstancedMesh[] = [], softs: THREE.InstancedMesh[] = [];
+  const veils = crowd(build(cloud), 14, veilMat);
   const basic = (color: string, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity >= 1 });
-  const halos = crowd(new THREE.TorusGeometry(0.78, 0.055, 6, 28), 16, basic('#FFF04A'));
+  // One stretch of barrier; the arrow on it points at the hole.
+  const bars = crowd(build((s) => {
+    s.brick('#FF2E63', 0, 0, 0, BAR * 0.98, 0.5, 1.5, 0.12); s.box('#FFFFFF', 0, 0.27, 0.6, BAR * 0.98, 0.05, 0.16); s.box('#FFFFFF', 0, 0.27, -0.6, BAR * 0.98, 0.05, 0.16);
+    for (const z of [-1, 1]) s.box('#FFE14D', 0.02, 0.28, z * 0.17, 0.2, 0.08, 0.6, 0, 0, z * 0.75);
+  }), WALLS * BARS, glossy(60));
+  const halos = crowd(new THREE.TorusGeometry(0.78, 0.055, 6, 28), 40, basic('#FFF04A'));
+  const trail = crowd(build((s) => s.tube('#FF9A00', 0, 0, 0, 0.42, 0.42, 0.1, 0, 0, 20).tube('#FFD93A', 0, 0.03, 0, 0.35, 0.35, 0.1, 0, 0, 20).tube('#FFF3A8', 0, 0.06, 0, 0.18, 0.18, 0.1, 0, 0, 16)), 40, new THREE.MeshBasicMaterial({ vertexColors: true }));
   const shards = crowd(new THREE.BoxGeometry(0.24, 0.24, 0.09), SHARDS, new THREE.MeshLambertMaterial());
   const coins = crowd(build((s) => s.tube('#FFC21A', 0, 0, 0, 0.26, 0.26, 0.09, Math.PI / 2, 0, 16).tube('#FFE98A', 0, 0, 0, 0.17, 0.17, 0.12, Math.PI / 2, 0, 16)), COINS, glossy(90));
   const lines = crowd(new THREE.BoxGeometry(0.045, 1, 0.045), LINES, basic('#FFFFFF', 0.5)), winds = crowd(new THREE.BoxGeometry(1, 0.05, 0.05), 24, basic('#FFFFFF', 0.75));
@@ -42,12 +50,16 @@ export function makeWorld() {
   shards.count = SHARDS; coins.count = COINS; lines.count = LINES; winds.count = 24; puffs.count = PUFFS;
   shards.setColorAt(0, new THREE.Color('#ffffff'));
 
-  const goal = new THREE.Group(), rings = new THREE.Mesh(build((s) => { const d = (c: string, r: number, y: number) => s.tube(c, 0, y, 0, r, r, 0.08, 0, 0, 44); d('#FFFFFF', 1.12, 0.26); d('#F2263B', 1, 0.3); d('#FFFFFF', 0.72, 0.34); d('#F2263B', 0.44, 0.38); d('#FFE14D', 0.15, 0.41); }), glossy(20));
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 16, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#FFF04A', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+  const target = (c: string) => build((s) => { const d = (k: string, r: number, y: number) => s.tube(k, 0, y, 0, r, r, 0.08, 0, 0, 44); d('#FFFFFF', 1.12, 0.26); d(c, 1, 0.3); d('#FFFFFF', 0.72, 0.34); d(c, 0.44, 0.38); d('#FFE14D', 0.15, 0.41); });
+  const goal = new THREE.Group(), plain = target('#F2263B'), prized = Object.fromEntries(Object.entries(PRIZES).map(([id, p]) => [id, target(p.color)])) as Record<Prize, THREE.BufferGeometry>, targetMat = glossy(20);
+  const aims = [0, 1].map(() => {
+  const aim = new THREE.Group(), rings = new THREE.Mesh(plain, targetMat), beam = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 16, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#FFF04A', transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: false }));
   beam.position.y = 8;
   const pulse = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 44), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.8, depthWrite: false, fog: false }));
   pulse.rotation.x = -Math.PI / 2; pulse.position.y = 0.5;
-  goal.add(rings, beam, pulse);
+  aim.add(rings, beam, pulse); goal.add(aim);
+  return { aim, rings, beam, pulse };
+  });
   const plumb = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1, 0.09), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, opacity: 0.55, depthWrite: false, fog: false }));
   const dot = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.48, 28), new THREE.MeshBasicMaterial({ color: '#1B1464', transparent: true, opacity: 0.85, depthWrite: false, fog: false }));
   dot.rotation.x = -Math.PI / 2;
@@ -61,9 +73,9 @@ export function makeWorld() {
   splat.visible = false;
   const flash = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshBasicMaterial({ color: '#FFFFFF', transparent: true, depthTest: false, depthWrite: false, fog: false }));
   flash.position.z = -0.3; flash.renderOrder = 99; flash.frustumCulled = false; camera.add(flash);
-  root.add(veils, halos, shards, coins, lines, winds, puffs, goal, plumb, dot, blob, wave, crater, splat);
+  root.add(veils, bars, halos, trail, shards, coins, lines, winds, puffs, goal, plumb, dot, blob, wave, crater, splat);
 
-  let place = -1, dark = false, scene: Scenery | null = null, layout: Layout | null = null, which = 0, mode: Mode = 'home', t = 0, since = 0, k = 1, span = 0.5, tan = 0.62, kick = 0, shake = 0, punch = 0, tipX = 0, big = 1, landed = 0, white = 0;
+  let place = -1, dark = false, scene: Scenery | null = null, layout: Layout | null = null, which = 0, mode: Mode = 'home', t = 0, since = 0, k = 1, span = 0.5, tan = 0.62, kick = 0, shake = 0, punch = 0, tipX = 0, big = 1, landed = 0, white = 0, tip = 0;
   let paint = false, sw = 0, seenU = 0, shiftHome = 0, shiftCat = 0.5, breakColors: string[] = [];
   const from: Pose = { x: 0, y: 2.5, z: 5.2, pitch: -0.1, wide: 0.62, shift: 0 }, now: Pose = { ...from }, want: Pose = { ...from };
   const o = new THREE.Object3D(), v = new THREE.Vector3(), corner = new THREE.Vector3(), color = new THREE.Color(), hand = new THREE.Vector3(), OFF = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -123,30 +135,37 @@ export function makeWorld() {
         if (scene) { scene.stage.remove(cat.root); root.remove(scene.root); scene.dispose(); }
         scene = makeScenery(p); root.add(scene.root); scene.stage.add(cat.root);
         if (!scene.plan.soft && !scene.space) scene.tiles.position.z = -1.7;
-        for (const m of [...smashers, ...softs]) { root.remove(m); m.geometry.dispose(); m.dispose(); }
-        smashers = BREAKS[p].map((d) => crowd(build(d), 16, breakMat)); softs = SOFTS[p].map((d) => crowd(build(d), 24, softMat));
-        root.add(...smashers, ...softs);
+        for (const m of [...golden, ...smashers, ...softs]) { root.remove(m); m.geometry.dispose(); m.dispose(); }
+        smashers = BREAKS[p].map((d) => crowd(build(d), 40, breakMat)); golden = smashers.map((m) => crowd(m.geometry, 3, goldMat)); softs = SOFTS[p].map((d) => crowd(build(d), 24, softMat));
+        root.add(...smashers, ...golden, ...softs);
         for (const g of models) g.dispose();
         models.length = 0;
         for (let i = 0; i < 3; i++) models.push(build(MODELS[p * 3 + i].draw).translate(0, -MODELS[p * 3 + i].tall / 2, 0));
         breakColors = BREAK_BITS[p]; goal.position.y = -deep(); layout = null;
-        for (const m of [halos, veils]) m.count = 0;
+        for (const m of [halos, trail, veils, bars]) m.count = 0;
       }
       tint();
     },
     setThing(i: number, giant = false) { which = i; big = giant ? 1.45 : 1; thing.geometry = models[i]; thing.visible = true; crater.visible = splat.visible = wave.visible = false; },
     setLayout(l: Layout, ring: number, wet: boolean) {
-      layout = l; paint = wet; goal.position.x = l.target; rings.scale.set(ring, 1, ring); beam.scale.set(ring, 1, ring); goal.visible = true;
-      for (const m of [...smashers, ...softs, halos, veils]) m.count = 0;
+      layout = l; paint = wet; goal.visible = true;
+      aims.forEach(({ aim, rings, beam }, i) => {
+        const at = l.goals[i]; aim.visible = !!at; if (!at) return;
+        aim.position.x = goalAt(l, i, 0); rings.geometry = at.prize ? prized[at.prize] : plain; beam.material.color.set(at.prize ? PRIZES[at.prize].color : '#FFF04A'); beam.material.opacity = at.prize ? 0.32 : 0.2;
+        rings.scale.set(ring * at.size, 1, ring * at.size); beam.scale.set(ring * at.size, 1, ring * at.size);
+      });
+      for (const m of [...smashers, ...golden, ...softs, halos, trail, veils, bars]) m.count = 0;
       for (const it of l.items) {
-        o.rotation.set(LAY, 0, 0); o.position.set(it.x, depth(it.u), 0); o.scale.setScalar(it.look === 3 ? 1.05 : 1.3);
-        if (it.is === 'smash') { const m = smashers[it.look]; o.updateMatrix(); m.setMatrixAt(m.count++, o.matrix); if (it.look < 3) { o.rotation.x = -Math.PI / 2; o.scale.setScalar(1); o.updateMatrix(); halos.setMatrixAt(halos.count++, o.matrix); } continue; }
+        o.rotation.set(LAY, 0, 0); o.position.set(it.x, depth(it.u), 0); o.scale.setScalar((it.look === 3 ? 1.05 : 1.3) * (it.gold ? 1.3 : 1));
+        if (it.is === 'coin') { o.rotation.x = -0.35; o.scale.setScalar(1); o.updateMatrix(); trail.setMatrixAt(trail.count++, o.matrix); continue; }
+        if (it.is === 'smash') { const m = (it.gold ? golden : smashers)[it.look]; o.updateMatrix(); m.setMatrixAt(m.count++, o.matrix); if (it.look < 3) { o.rotation.x = -Math.PI / 2; o.scale.setScalar(it.gold ? 1.35 : 1); o.updateMatrix(); halos.setMatrixAt(halos.count++, o.matrix); } continue; }
         const m = softs[Math.abs(it.look) % softs.length], rule = PLACES[place].rule;
         if (rule === 'drawers') { o.rotation.x = -Math.PI / 2; o.scale.set(it.half * 2, 1.3, 1.3); } else o.scale.setScalar(it.half * (rule === 'laundry' ? 2.1 : 1.75));
         o.updateMatrix(); m.setColorAt(m.count, color.set('#ffffff')); m.setMatrixAt(m.count++, o.matrix);
       }
       for (const c of l.veils) { o.rotation.set(LAY, 0, 0); o.position.set(c.x, depth(c.u), 0.1); o.scale.setScalar(1.5); o.updateMatrix(); veils.setMatrixAt(veils.count++, o.matrix); }
-      for (const m of [...smashers, ...softs, halos, veils]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+      for (const w of l.walls) for (let j = 0; j < BARS; j++) { barAt(w, j); o.updateMatrix(); bars.setMatrixAt(bars.count++, o.matrix); }
+      for (const m of [...smashers, ...golden, ...softs, halos, trail, veils, bars]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
     },
     dress: (look: Look, bell: boolean) => cat.dress(look, bell),
     go(m: Mode, sec = 0.45) {
@@ -162,10 +181,19 @@ export function makeWorld() {
       if (n.is === 'smash') {
         // Pieces fly outwards and stay behind, so they never hide the thing being steered.
         const it = f.layout.items[n.i], c = paint ? ['#FF3E9A', '#FF9ACB'] : [breakColors[Math.min(it.look, breakColors.length - 1)], '#FFFFFF', '#FFE14D'];
-        burst(it.x, depth(it.u), 0, it.look === 3 ? 30 : 13, c, 11, fast * 0.42, 0.95, 0.75, 0.42); spray(it.x, depth(it.u) + 0.5, 0, 1, 5); punch = 1; kick = 1; shake = Math.max(shake, 0.16 + n.chain * 0.02); hide(f);
+        burst(it.x, depth(it.u), 0, it.look === 3 ? 30 : 13, c, 11, fast * 0.42, 0.95, 0.75, 0.42); spray(it.x, depth(it.u) + 0.5, 0, it.gold ? 9 : 1, it.gold ? 8 : 5); punch = 1; kick = 1; shake = Math.max(shake, 0.16 + n.chain * 0.02); hide(f);
       } else if (n.is === 'soft') {
         const it = f.layout.items[n.i]; burst(f.x, y, 0, 9, [SOFT_BITS[place], '#FFFFFF'], 4, fast * 0.5); puffAt(f.x, y - 0.2, 0, 4, 0.55, 1); punch = -1;
         if (paint) { let c = 0; for (let i = 0; i < n.i; i++) if (f.layout.items[i].is === 'soft' && Math.abs(f.layout.items[i].look) % softs.length === Math.abs(it.look) % softs.length) c++; const m = softs[Math.abs(it.look) % softs.length]; m.setColorAt(c, color.set('#FF6FB5')); m.instanceColor!.needsUpdate = true; }
+      } else if (n.is === 'turn') { kick = 2.4; punch = 1.5; shake = Math.max(shake, 0.3); burst(x, y, 0, 16, ['#FFE14D', '#FFFFFF', '#3FE0FF'], 7, fast * 0.55, 0.7, 0.9, 0.5); spray(x, y + 0.5, 0, 4, 6); }
+      else if (n.is === 'coin') { const at = f.layout.items[n.i]; let c = 0; for (let i = 0; i < n.i; i++) if (f.layout.items[i].is === 'coin') c++; trail.setMatrixAt(c, OFF); trail.instanceMatrix.needsUpdate = true; spray(at.x, depth(at.u) + 0.3, 0, 2, 5); }
+      else if (n.is === 'near') { kick = 1.3; burst(x - Math.sign(f.layout.walls[n.i].x) * 0.5, y, 0, 8, ['#FFE14D', '#FFFFFF'], 6, fast * 0.6, 0.5, 0.2, 0.4); }
+      else if (n.is === 'bonk') {
+        // The stretch that was hit flies off, so the thing never seems to pass through a solid bar.
+        const w = f.layout.walls[n.i];
+        for (let j = 0; j < BARS; j++) { barAt(w, j); if (Math.abs(o.position.x - x) < BAR * 0.5 + f.body) bars.setMatrixAt(n.i * BARS + j, OFF); }
+        bars.instanceMatrix.needsUpdate = true;
+        burst(x, y, 0, 22, ['#FF2E63', '#FFFFFF', '#FFE14D'], 9, fast * 0.5, 1.1, 0.7, 0.6); punch = -1.4; shake = Math.max(shake, 0.5);
       } else if (n.is === 'burst') { burst(x, y, 0, 90, ['#FF4F6D', '#FFE14D', '#3FE0FF', '#FF4FA0', '#7CFFB0'], 13, fast * 0.8, 1.2); shake = 0.6; kick = 2; white = 0.35; }
       else if (n.is === 'hop') { puffAt(x, -deep() + 0.4, 0, 8, 0.6, 2); shake = 0.3; punch = -1.6; }
       else {
@@ -177,7 +205,7 @@ export function makeWorld() {
           burst(x, y0, 0, best ? 130 : 60, f.thing.explodes ? ['#7CFFB0', '#FF5FD0', '#FFE14D', '#FFFFFF'] : bits, best ? 11 : 8, best ? 5 : 3.5, best ? 1.5 : 1.25);
           wave.visible = true; wave.position.set(x, y0 + 0.1, 0); shake = best ? 1.1 : 0.45;
           if (f.landing) spray(x, y0, 0, best ? 44 : 18, best ? 9 : 7);
-          if (best) { crater.visible = true; crater.position.set(x, -deep(), 0); goal.visible = false; }
+          if (best) { crater.visible = true; crater.position.set(x, -deep(), 0); aims[f.hit].aim.visible = false; }
         } else shake = 0.14;
       }
     },
@@ -232,9 +260,13 @@ export function makeWorld() {
         plumb.position.set(things.position.x, y - 0.9 - len / 2, 0); plumb.scale.y = Math.max(0.01, len);
         dot.position.set(things.position.x, ground + 0.52, 0); dot.scale.setScalar(1.1 + Math.sin(t * 9) * 0.08);
       }
-      goal.visible = (mode === 'fall' || mode === 'land') && !(mode === 'land' && landed === 2);
-      beam.visible = pulse.visible = falling;
-      const beat = (t * 1.6) % 1, wide = rings.scale.x; pulse.scale.setScalar(wide * (2.6 - beat * 1.6)); (pulse.material as THREE.MeshBasicMaterial).opacity = beat * 0.9;
+      goal.visible = mode === 'fall' || mode === 'land';
+      const beat = (t * 1.6) % 1;
+      aims.forEach(({ aim, rings, beam, pulse }, i) => {
+        if (!layout?.goals[i]) return;
+        if (f && layout.goals[i].sway) aim.position.x = goalAt(layout, i, f.time + (falling ? ahead : 0));
+        beam.visible = pulse.visible = falling; pulse.scale.setScalar(rings.scale.x * (2.6 - beat * 1.6)); pulse.material.opacity = beat * 0.9;
+      });
 
       // Whole swarms at once; nothing below makes new objects.
       const mist = scene.space && seenU > 0 && !front;
@@ -261,10 +293,10 @@ export function makeWorld() {
       }
       if (wave.visible) { const q = since / 0.55; if (q >= 1 || mode !== 'land') wave.visible = false; else { wave.scale.setScalar(1 + out(q) * (landed === 2 ? 11 : 6)); (wave.material as THREE.MeshBasicMaterial).opacity = 1 - q; } }
 
-      pose(want, f, f ? f.layout.target * 0.5 + f.x * 0.5 : 0);
+      pose(want, f, f ? goalAt(f.layout, f.hit, f.time) * 0.5 + f.x * 0.5 : 0);
       const q = mode === 'fall' ? out(k) : ease(k), jx = Math.sin(t * 71) * shake * 0.3, jy = Math.sin(t * 57 + 2) * shake * 0.3;
       for (const key of ['x', 'y', 'z', 'pitch', 'wide', 'shift'] as const) now[key] = from[key] + (want[key] - from[key]) * q;
-      camera.position.set(now.x + jx, now.y + jy * (falling ? 0 : 1), now.z + jy * (falling ? 1 : 0)); camera.rotation.set(now.pitch, 0, falling ? f!.vx * -0.004 : 0);
+      camera.position.set(now.x + jx, now.y + jy * (falling ? 0 : 1), now.z + jy * (falling ? 1 : 0)); camera.rotation.set(now.pitch, 0, falling ? Math.max(-0.1, Math.min(0.1, (tip += (f!.vx * -0.012 - tip) * Math.min(1, dt * 12)))) : (tip = 0));
       camera.fov = (Math.atan(now.wide) * 360) / Math.PI; camera.updateProjectionMatrix(); camera.projectionMatrix.elements[9] -= now.shift; camera.updateMatrixWorld();
       scene.sky.position.copy(camera.position); if (scene.day) scene.day.position.copy(camera.position);
       sun.target.position.copy(camera.position); sun.position.set(camera.position.x + 3.5, camera.position.y + 9, camera.position.z + (front ? 8 : 5)); sun.target.updateMatrixWorld();
@@ -273,11 +305,15 @@ export function makeWorld() {
     attach(s: THREE.Scene) { s.fog = fog; },
   };
 
+  function barAt(w: Wall, j: number) {
+    const s = Math.sign(w.x), edge = w.x - s * (w.free + 0.62);
+    o.rotation.set(0, s > 0 ? 0 : Math.PI, 0); o.position.set(edge - s * (j + 0.5) * BAR, depth(w.u), 0); o.scale.setScalar(Math.abs(o.position.x) > HALF + 2.2 ? 0 : 1);
+  }
   function hide(f: Fall) {
     // Instances are taken off by laying the rest out again, in the same order as before.
     if (!layout) return;
-    const counts = smashers.map(() => 0); let ring = 0;
-    for (let i = 0; i < layout.items.length; i++) { const it = layout.items[i]; if (it.is !== 'smash') continue; const c = counts[it.look]++, r = it.look < 3 ? ring++ : -1; if (f.gone[i]) { smashers[it.look].setMatrixAt(c, OFF); smashers[it.look].instanceMatrix.needsUpdate = true; if (r >= 0) { halos.setMatrixAt(r, OFF); halos.instanceMatrix.needsUpdate = true; } } }
+    const all = [...smashers, ...golden], counts = all.map(() => 0); let ring = 0;
+    for (let i = 0; i < layout.items.length; i++) { const it = layout.items[i]; if (it.is !== 'smash') continue; const kind = it.look + (it.gold ? smashers.length : 0), c = counts[kind]++, r = it.look < 3 ? ring++ : -1; if (f.gone[i]) { all[kind].setMatrixAt(c, OFF); all[kind].instanceMatrix.needsUpdate = true; if (r >= 0) { halos.setMatrixAt(r, OFF); halos.instanceMatrix.needsUpdate = true; } } }
   }
   function moveShards(dt: number) {
     const floor = mode === 'land' ? -deep() + 0.5 : -1e6; let live = false;
